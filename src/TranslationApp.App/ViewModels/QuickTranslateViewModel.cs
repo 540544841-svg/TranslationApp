@@ -483,8 +483,65 @@ public partial class QuickTranslateViewModel : ObservableObject
     /// <summary>是否显示普通状态/提示文字。</summary>
     public bool HasStatus => !string.IsNullOrEmpty(StatusText);
 
-    /// <summary>空状态占位提示：既无译文也不在翻译中，也不在对比模式。</summary>
-    public bool IsResultPlaceholderVisible => !HasResult && !IsBusy && !IsComparisonVisible && !IsCompareHintVisible;
+    // ============ 译文区「同格互斥」状态的唯一真源 ============
+    // 小窗 ResultArea 与工作台 wb-dst 是同一格：错误块 / 对比分栏 / 跟读 / 对照 / 骨架 / 整块译文 /
+    // 空态都画在这里。判定一律走 Core 的 ResultAreaState（纯函数、可穷举单测），这里只做转发——
+    // 过去每块各写各的 Visibility 条件，漏一个就两套文字叠印（v0.3.2「翻译失败时全是重叠」即由此而来）。
+
+    private ResultAreaState AreaState => ResultAreaState.Resolve(new ResultAreaInputs(
+        HasResult: HasResult,
+        HasError: HasError,
+        IsBusy: IsBusy,
+        IsComparing: IsComparing,
+        CompareItemCount: CompareItems.Count,
+        IsAlignView: IsAlignView,
+        IsShadowMode: IsShadowMode,
+        HasResultSubText: HasResultSubText));
+
+    /// <summary>空状态占位提示：既无译文也不在翻译中，也不在对比模式，更没有出错。</summary>
+    public bool IsResultPlaceholderVisible => AreaState.ShowPlaceholder;
+
+    /// <summary>单栏译文视图（对比 / 对照 / 跟读 / 出错时都由别的块接管同一格）。</summary>
+    public bool IsSingleResultVisible => AreaState.ShowResult;
+
+    /// <summary>译文副行：只在整块译文显示时跟出来，不会单独压在错误块上。</summary>
+    public bool IsResultSubTextVisible => AreaState.ShowResultSub;
+
+    /// <summary>逐段对照列表（要求已有译文且未出错）。</summary>
+    public bool IsAlignViewVisible => AreaState.ShowAlign;
+
+    /// <summary>影子跟读逐句列表（要求已有译文且未出错）。</summary>
+    public bool IsShadowViewVisible => AreaState.ShowShadow;
+
+    /// <summary>印脚「引擎 · 耗时 · 已落印」那一行：有译文且未出错时才写。</summary>
+    public bool IsImprintLineVisible => HasResult && !HasError;
+
+    /// <summary>
+    /// 译文区同格状态的统一广播：任一输入变化都重算并广播全部派生属性。
+    /// 逐个手写 NotifyPropertyChangedFor 迟早会漏掉一个（那正是这次叠印缺陷的成因），
+    /// 所以改成「一处改动、全量广播」。
+    /// </summary>
+    private void NotifyResultAreaStateChanged()
+    {
+        OnPropertyChanged(nameof(IsResultPlaceholderVisible));
+        OnPropertyChanged(nameof(IsSingleResultVisible));
+        OnPropertyChanged(nameof(IsResultSubTextVisible));
+        OnPropertyChanged(nameof(IsAlignViewVisible));
+        OnPropertyChanged(nameof(IsShadowViewVisible));
+        OnPropertyChanged(nameof(IsImprintLineVisible));
+    }
+
+    partial void OnResultTextChanged(string value) => NotifyResultAreaStateChanged();
+
+    partial void OnErrorTextChanged(string value) => NotifyResultAreaStateChanged();
+
+    partial void OnResultSubTextChanged(string value) => NotifyResultAreaStateChanged();
+
+    partial void OnIsBusyChanged(bool value) => NotifyResultAreaStateChanged();
+
+    partial void OnIsAlignViewChanged(bool value) => NotifyResultAreaStateChanged();
+
+    partial void OnIsShadowModeChanged(bool value) => NotifyResultAreaStateChanged();
 
     /// <summary>收藏按钮的激活态（已收藏为实心/主色）。</summary>
     public bool IsFavoriteActive => IsFavorited;
@@ -1680,9 +1737,6 @@ public partial class QuickTranslateViewModel : ObservableObject
     /// <summary>对比结果被清空（语言/引擎集合变更）后显示「请重新对比」提示。</summary>
     public bool IsCompareHintVisible => IsComparing && CompareItems.Count == 0;
 
-    /// <summary>单栏译文视图（对比模式下隐藏，由分栏结果区接管）。</summary>
-    public bool IsSingleResultVisible => HasResult && !IsComparing;
-
     /// <summary>是否有对比栏在途。</summary>
     public bool IsCompareBusy => CompareItems.Any(item => item.IsBusy);
 
@@ -1967,8 +2021,7 @@ public partial class QuickTranslateViewModel : ObservableObject
         OnPropertyChanged(nameof(IsComparisonVertical));
         OnPropertyChanged(nameof(IsComparisonVisible));
         OnPropertyChanged(nameof(IsCompareHintVisible));
-        OnPropertyChanged(nameof(IsSingleResultVisible));
-        OnPropertyChanged(nameof(IsResultPlaceholderVisible));
+        NotifyResultAreaStateChanged();
         OnPropertyChanged(nameof(IsCompareBusy));
         OnPropertyChanged(nameof(IsProgressVisible));
         ToggleCompareCommand.NotifyCanExecuteChanged();
@@ -2003,18 +2056,26 @@ public sealed partial class EngineResultViewModel : ObservableObject
     private bool _isBusy;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsTextVisible))]
     [NotifyPropertyChangedFor(nameof(HasText))]
     [NotifyCanExecuteChangedFor(nameof(CopyCommand))]
     [NotifyCanExecuteChangedFor(nameof(SpeakTextCommand))]
     private string _text = "";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsTextVisible))]
     [NotifyPropertyChangedFor(nameof(HasError))]
     private string _errorText = "";
 
     public bool HasText => !string.IsNullOrEmpty(Text);
 
     public bool HasError => !string.IsNullOrEmpty(ErrorText);
+
+    /// <summary>
+    /// 这一栏的译文是否显示：同一格里还画着错误行与在途条，出错时译文必须让位
+    /// （小窗主译文区那套「同格互斥」在对比栏上的同一条规矩）。
+    /// </summary>
+    public bool IsTextVisible => HasText && !HasError;
 
     /// <summary>系统是否安装了语音包（无则朗读按钮禁用）。</summary>
     public bool CanSpeak => _owner.CanSpeak;

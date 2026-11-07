@@ -89,7 +89,7 @@
                                  TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
                                  FontSize="14.5" TextBlock.LineHeight="23.2"
                                  TextBlock.LineStackingStrategy="BlockLineHeight"
-                                 Visibility="{Binding HasText, Converter={StaticResource BoolToVis}}"/>
+                                 Visibility="{Binding IsTextVisible, Converter={StaticResource BoolToVis}}"/>
 
                         <ProgressBar Style="{StaticResource Progress.Indeterminate}" VerticalAlignment="Top"
                                      Margin="0,6,0,0"
@@ -622,11 +622,11 @@
                            TextBlock.LineStackingStrategy="BlockLineHeight"
                            Foreground="{DynamicResource Brush.TextSecondary}"
                            HorizontalAlignment="Stretch" VerticalAlignment="Bottom" Margin="18,0,18,16"
-                           Visibility="{Binding HasResultSubText, Converter={StaticResource BoolToVis}}"/>
+                           Visibility="{Binding IsResultSubTextVisible, Converter={StaticResource BoolToVis}}"/>
 
                 <!-- FR-043：逐段对照视图（原文灰 + 译文，段对堆叠滚动） -->
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="18,16,18,18"
-                              Visibility="{Binding IsAlignView, Converter={StaticResource BoolToVis}}">
+                              Visibility="{Binding IsAlignViewVisible, Converter={StaticResource BoolToVis}}">
                     <ItemsControl ItemsSource="{Binding AlignPairs}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
@@ -644,7 +644,7 @@
 
                 <!-- FR-053：影子跟读（逐句竖排，当前句左侧强调条 + 前景提亮） -->
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="18,16,18,18"
-                              Visibility="{Binding IsShadowMode, Converter={StaticResource BoolToVis}}">
+                              Visibility="{Binding IsShadowViewVisible, Converter={StaticResource BoolToVis}}">
                     <ItemsControl ItemsSource="{Binding ShadowLines}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
@@ -809,7 +809,7 @@
 
                     <!-- 印文：EngineName · Elapsed · 定制印命中 / 已落印（设计稿 .imprint） -->
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
-                                Visibility="{Binding HasResult, Converter={StaticResource BoolToVis}}">
+                                Visibility="{Binding IsImprintLineVisible, Converter={StaticResource BoolToVis}}">
                         <TextBlock Text="{Binding EngineName}" FontFamily="{StaticResource Font.Mono}" FontSize="11"
                                    FontWeight="{StaticResource Weight.Medium}"
                                    Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center"

@@ -1690,6 +1690,15 @@ public partial class App : Application
             index++;
         }
 
+        // 工作台失败态（与截图同源的另一处「同格」）：译文区只留错误行——
+        // 残留译文、副行、空态都不许与它同现（vm 里此时还留着上一句的译文与副行，正好当回归样本）。
+        main.NavTabs.SelectedItem = main.NavTabs.Items.OfType<TabItem>().FirstOrDefault(t => (t.Header as string) == "工作台");
+        vm.ErrorText = "翻译引擎异常，请稍后重试";
+        DrainDispatcher();
+        RenderElement(mainRoot, main.Width, main.Height, Path.Combine(outputDir, $"main-fail-{suffix}.png"));
+        vm.ErrorText = "";
+        DrainDispatcher();
+
         // 「启印」层叠在工作台上的样子（末帧）：真机上它是整窗盖一层，离屏只能这样摆出来，
         // 用来核对层叠、尺寸与遮挡范围（动画过程本身拍不到）。
         main.ShowLaunchRevealFinalFrame();
@@ -1739,6 +1748,23 @@ public partial class App : Application
         vm.ResultText = "墨与印，是一句承诺的两半。";
         RenderElement((FrameworkElement)quick.Content, quick.Width, quick.Height,
             Path.Combine(outputDir, $"quick-result-{suffix}.png"));
+
+        // 失败态（v0.3.3 叠印缺陷现场）：译文区与印脚都只允许出现错误块——
+        // 空态占位、上一次成功的副行与印文都不许留在同一格（quick-fail = 截图里的那一帧）。
+        vm.ResultText = "";
+        vm.ResultSubText = "定制印 0 条命中，未走印谱缓存。"; // 故意留着上一次成功的副行，看它会不会赖着不走
+        vm.ErrorText = "翻译引擎异常，请稍后重试";
+        RenderElement((FrameworkElement)quick.Content, quick.Width, quick.Height,
+            Path.Combine(outputDir, $"quick-fail-{suffix}.png"));
+
+        // 出错前已有译文（空输入再按 Enter 的那条路径）：错误块同样压过残留译文与副行。
+        vm.ResultText = "墨与印，是一句承诺的两半。";
+        RenderElement((FrameworkElement)quick.Content, quick.Width, quick.Height,
+            Path.Combine(outputDir, $"quick-fail-with-result-{suffix}.png"));
+
+        vm.ErrorText = "";
+        vm.ResultText = "";
+        vm.ResultSubText = "";
 
 
         // 悬停取词印标：真机上只在拖选后跟光标出现，没有窗口可拍。离屏直接把它摆出来，

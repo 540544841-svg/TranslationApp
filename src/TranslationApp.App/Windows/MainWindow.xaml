@@ -398,7 +398,7 @@
                                         <!-- 落定后常驻的印面标：提醒「这一句已经盖过章了」-->
                                         <Path Style="{StaticResource BrandMark}" Width="22" Height="22"
                                               HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,13,14,0"
-                                              Visibility="{Binding HasResult, Converter={StaticResource BoolToVisibility}}"/>
+                                              Visibility="{Binding IsSingleResultVisible, Converter={StaticResource BoolToVisibility}}"/>
                                         <Border Padding="20,20,20,22" MinHeight="158">
                                             <Grid>
                                                 <!-- 译文主行 + 副行（副行是定制印命中说明；设计稿 .dst-text / .dst-sub）-->
@@ -417,7 +417,7 @@
                                                     <!-- 副行（设计稿 .dst-sub）：一句人话交代这一句的来路 -->
                                                     <TextBlock Text="{Binding ResultSubText}" TextWrapping="Wrap" FontSize="13.5" LineHeight="23" Margin="0,9,0,0"
                                                                Foreground="{DynamicResource Brush.TextSecondary}"
-                                                               Visibility="{Binding HasResultSubText, Converter={StaticResource BoolToVisibility}}"/>
+                                                               Visibility="{Binding IsResultSubTextVisible, Converter={StaticResource BoolToVisibility}}"/>
                                                 </StackPanel>
                                                 <TextBlock Text="{Binding ErrorText}" TextWrapping="Wrap" FontSize="13.5"
                                                            Foreground="{DynamicResource Brush.Error}"
@@ -457,7 +457,7 @@
                                                 <Border Style="{StaticResource ChiselTick}" Margin="0"/>
                                             </StackPanel>
                                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
-                                                        Visibility="{Binding HasResult, Converter={StaticResource BoolToVisibility}}">
+                                                        Visibility="{Binding IsImprintLineVisible, Converter={StaticResource BoolToVisibility}}">
                                                 <TextBlock Text="{Binding LastEngineName}" FontFamily="{StaticResource Font.Mono}" FontSize="11" Foreground="{DynamicResource Brush.TextPrimary}" FontWeight="{StaticResource Weight.Medium}" VerticalAlignment="Center"
                                                            Visibility="{Binding HasImprintEngine, Converter={StaticResource BoolToVisibility}}"/>
                                                 <TextBlock Text="·" Margin="8,0" Foreground="{DynamicResource Brush.TextTertiary}" FontSize="11" VerticalAlignment="Center"
