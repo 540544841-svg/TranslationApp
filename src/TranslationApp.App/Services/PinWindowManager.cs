@@ -68,7 +68,8 @@ public sealed class PinWindowManager
     public bool TryPin(
         byte[] bgra, PixelRect imageRect, PhysicalRect monitorRect, PinContent? content = null,
         Func<Task<PinContent>>? retryAsync = null, Action? openInQuickWindow = null,
-        Func<Task<PinContent>>? forceTranslateAsync = null)
+        Func<Task<PinContent>>? forceTranslateAsync = null,
+        Func<string, Task<PinContent>>? retranslateWithTargetAsync = null)
     {
         if (bgra.Length == 0 || imageRect.IsEmpty)
         {
@@ -121,7 +122,7 @@ public sealed class PinWindowManager
             var window = new PinWindow(
                 source, width, height,
                 monitorRect.Left + imageRect.X, monitorRect.Top + imageRect.Y, _settings, content,
-                retryAsync, openInQuickWindow, forceTranslateAsync);
+                retryAsync, openInQuickWindow, forceTranslateAsync, retranslateWithTargetAsync);
             window.Closed += OnWindowClosed;
 
             // **先登记后 Show**（14.3.10）：Show 抛异常时不会留下「已显示但未登记」的钉图

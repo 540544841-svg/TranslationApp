@@ -143,6 +143,13 @@
                                     Content="翻译" FontSize="{StaticResource FontSize.Caption}"
                                     Click="OnForceTranslateClick" ToolTipService.ShowOnDisabled="True"/>
 
+                            <!-- 目标语言切换（2026-11-07）：显示当前目标语言短名，点击弹出语言菜单，
+                                 选择后按新目标语言重翻本张钉图（不重建窗口、位置与缩放不变） -->
+                            <Button x:Name="TargetLanguageButton" Style="{StaticResource Button.Tonal}" MinWidth="34"
+                                    Click="OnTargetLanguageClick" ToolTipService.ShowOnDisabled="True">
+                                <TextBlock x:Name="TargetLanguageText" FontSize="{StaticResource FontSize.Caption}"/>
+                            </Button>
+
                             <Border Style="{StaticResource Hairline}" Width="1" Height="18" Margin="4,0"/>
 
                             <!-- 缩放倍数显示 + 一键回 100%（已是 100% 时禁用并说明原因） -->

@@ -251,7 +251,7 @@ public sealed class ScreenCaptureTranslateFlow
                 recognition, imageRect, monitorInfo, preprocess.RestoreRatio, status, previousInput, notice, pinBuffer);
             _pins.TryPin(
                 pinBuffer, imageRect, monitorRect, pinned.Content, pinned.RetryAsync,
-                pinned.OpenInQuickWindow, pinned.ForceTranslateAsync);
+                pinned.OpenInQuickWindow, pinned.ForceTranslateAsync, pinned.RetranslateWithTargetAsync);
 
             if (!OcrOutputMode.UsesQuickWindow(mode))
             {
@@ -400,13 +400,18 @@ public sealed class ScreenCaptureTranslateFlow
             plan.Mode, plan.Blocks.Count, !string.IsNullOrEmpty(plan.PanelText), retry is not null,
             forceTranslate is not null);
 
-        var content = ToContent(plan, recognition.Text, outcome);
+        var content = ToContent(plan, recognition.Text, outcome, _settings.TargetLanguage);
         if (forceTranslate is not null)
         {
             content = content with { CanForceTranslate = true };
         }
 
-        return new PinnedPlan(content, retry, openInQuick, forceTranslate);
+        // 「目标语言」切换（2026-11-07）：对同一批块按新目标语言重翻并刷新本张钉图
+        var retranslateWithTarget = blocks.Count > 0
+            ? (Func<string, Task<PinContent>>)(target => RetranslateWithTargetAsync(
+                blocks, samples, dpiScale, status, imageWidth, imageHeight, sourceText, inks, target))
+            : null;
+        return new PinnedPlan(content, retry, openInQuick, forceTranslate, retranslateWithTarget);
     }
 
     /// <summary>重试：重新翻译同一批块并刷新钉图内容（钉图不重建，位置与缩放不变）。</summary>
@@ -436,7 +441,7 @@ public sealed class ScreenCaptureTranslateFlow
                 blocks, outcome.Texts, imageWidth, imageHeight, dpiScale, samples,
                 outcome.MergedText, null, outcome.SegmentMismatch, false, inks),
             MeasureText);
-        return ToContent(plan, sourceText, outcome);
+        return ToContent(plan, sourceText, outcome, _settings.TargetLanguage);
     }
 
     /// <summary>
@@ -457,7 +462,8 @@ public sealed class ScreenCaptureTranslateFlow
     }
 
     /// <summary>排版结果 → 钉图内容（覆盖块 / 面板 / 状态说明 / 可复制译文）。</summary>
-    private static PinContent ToContent(OverlayPlan plan, string? sourceText, BlockTranslation outcome) =>
+    private static PinContent ToContent(
+        OverlayPlan plan, string? sourceText, BlockTranslation outcome, string? targetLanguage) =>
         new(
             plan.Blocks,
             SourceText: sourceText,
@@ -467,25 +473,30 @@ public sealed class ScreenCaptureTranslateFlow
             CanRetry = outcome.Failed || (outcome.Error is not null && !outcome.HasTranslation),
             PanelText = plan.PanelText,
             PanelHeightDip = plan.PanelHeightDip,
+            CurrentTargetLanguage = targetLanguage,
         };
 
     /// <summary>按块翻译（14.3.2）：≤6 段逐段**并发**；&gt;6 段按字符预算分组合并请求，切分段数对不上即降级整块排版。</summary>
     private async Task<BlockTranslation> TranslateBlocksAsync(
-        IReadOnlyList<OcrBlock> blocks, OcrLanguageStatus status, CancellationToken cancellationToken)
+        IReadOnlyList<OcrBlock> blocks, OcrLanguageStatus status, CancellationToken cancellationToken,
+        string? targetOverride = null)
     {
+        var target = targetOverride ?? _settings.TargetLanguage;
+
         if (blocks.Count == 0)
         {
             return BlockTranslation.None(0);
         }
 
-        if (!IsTranslatable(status))
+        if (status.ShouldSkipTranslation(target))
         {
-            return BlockTranslation.None(blocks.Count);
+            // 混语修复（2026-11-07）：识别语言==目标语言不再整图跳过——
+            // 纯目标语言块保留原文，含其他语言的块按 auto 送翻译；全部纯目标语言才维持旧行为。
+            return await TranslateMixedLanguageBlocksAsync(blocks, target, cancellationToken);
         }
 
         var engine = _catalog.Resolve(_settings.Engine);
         var source = status.TranslationCode ?? TranslationLanguages.AutoCode;
-        var target = _settings.TargetLanguage;
 
         if (blocks.Count <= OcrBlockGrouping.MaxBlocksPerRequest)
         {
@@ -523,6 +534,84 @@ public sealed class ScreenCaptureTranslateFlow
     /// 返回的段数因此能对上原文段数；对不上仍按既有逻辑降级为整块排版。
     /// </summary>
     private const int MergedRequestCharBudget = 900;
+
+    /// <summary>
+    /// 换目标语言重翻（2026-11-07 钉图工具条「目标语言」切换的回调）：
+    /// 与 <see cref="RetranslateAsync"/> 同构，但目标语言由调用方给定，不读设置。
+    /// </summary>
+    private async Task<PinContent> RetranslateWithTargetAsync(
+        IReadOnlyList<OcrBlock> blocks,
+        IReadOnlyList<BackgroundSample> samples,
+        double dpiScale,
+        OcrLanguageStatus status,
+        int imageWidth,
+        int imageHeight,
+        string? sourceText,
+        IReadOnlyList<uint?>? inks,
+        string targetLanguage)
+    {
+        var outcome = await TranslateBlocksAsync(blocks, status, CancellationToken.None, targetLanguage);
+        if (!outcome.HasTranslation)
+        {
+            return new PinContent(
+                [], sourceText, null, DescribeFailure(outcome) ?? "翻译失败，请稍后重试")
+            {
+                CanRetry = true,
+                CurrentTargetLanguage = targetLanguage,
+            };
+        }
+
+        var plan = OverlayLayout.Build(
+            new OverlayRequest(
+                blocks, outcome.Texts, imageWidth, imageHeight, dpiScale, samples,
+                outcome.MergedText, null, outcome.SegmentMismatch, false, inks),
+            MeasureText);
+        return ToContent(plan, sourceText, outcome, targetLanguage);
+    }
+
+    /// <summary>
+    /// 混语截图的块级翻译（2026-11-07 修复）：识别语言==目标语言时，旧逻辑整图跳过翻译，
+    /// 混语图里的其他语言原样残留（用户报的「翻译失效」）。现在按块分流：
+    /// 纯目标语言块保留原文，含其他语言的块按 auto 送翻译（单块语言检测远比整图可靠）。
+    /// 没有任何需要翻译的块时维持旧行为（<see cref="BlockTranslation.None"/>，
+    /// 侧面板仍提供「强制翻译」入口）。
+    /// </summary>
+    private async Task<BlockTranslation> TranslateMixedLanguageBlocksAsync(
+        IReadOnlyList<OcrBlock> blocks, string target, CancellationToken cancellationToken)
+    {
+        var translatableIndexes = blocks
+            .Select((block, index) => (Block: block, Index: index))
+            .Where(pair => !OcrBlockLanguageFilter.IsPureTargetLanguage(pair.Block.SourceText, target))
+            .Select(pair => pair.Index)
+            .ToArray();
+
+        if (translatableIndexes.Length == 0)
+        {
+            return BlockTranslation.None(blocks.Count);
+        }
+
+        var engine = _catalog.Resolve(_settings.Engine);
+        var texts = new string?[blocks.Count];
+        for (var i = 0; i < blocks.Count; i++)
+        {
+            texts[i] = blocks[i].SourceText; // 纯目标语言块：保留原文，不送引擎
+        }
+
+        var results = await Task.WhenAll(translatableIndexes.Select(index =>
+            TranslateOneAsync(
+                engine, blocks[index].SourceText, TranslationLanguages.AutoCode, target, cancellationToken)));
+        TranslationErrorType? error = null;
+        for (var k = 0; k < translatableIndexes.Length; k++)
+        {
+            texts[translatableIndexes[k]] = results[k].Text;
+            error ??= results[k].Error;
+        }
+
+        Log.Information(
+            "混语截图按块分流翻译完成：{Total} 块中送翻译 {Count} 块，纯目标语言块 {Kept} 块保留原文（引擎 {Engine}）",
+            blocks.Count, translatableIndexes.Length, blocks.Count - translatableIndexes.Length, engine.Name);
+        return new BlockTranslation(texts, null, false, texts.All(string.IsNullOrEmpty), error);
+    }
 
     /// <summary>
     /// 分组合并翻译：**保持段序**逐组请求，每组的译文按空行/换行切回该组的段数。
@@ -680,7 +769,12 @@ public sealed class ScreenCaptureTranslateFlow
 
         if (!IsTranslatable(status))
         {
-            return LanguageSkippedReason;
+            // 混语修复：识别语言==目标语言但块里混有其他语言时仍需翻译，
+            // 不再强制侧面板（走正常原位替换）；全部块都是纯目标语言才保留跳过提示。
+            return OcrBlockLanguageFilter.HasTranslatableBlocks(
+                blocks.Select(block => block.SourceText), _settings.TargetLanguage)
+                ? null
+                : LanguageSkippedReason;
         }
 
         return blocks.Count == 0 ? OverlayLayout.SidePanelNoBlocks : null;
@@ -801,10 +895,11 @@ public sealed class ScreenCaptureTranslateFlow
         }
     }
 
-    /// <summary>钉图内容 + 三个回调（重试 / 在小窗中打开 / 强制翻译）。</summary>
+    /// <summary>钉图内容 + 四个回调（重试 / 在小窗中打开 / 强制翻译 / 切换目标语言重翻）。</summary>
     private sealed record PinnedPlan(
         PinContent Content, Func<Task<PinContent>>? RetryAsync, Action? OpenInQuickWindow,
-        Func<Task<PinContent>>? ForceTranslateAsync = null);
+        Func<Task<PinContent>>? ForceTranslateAsync = null,
+        Func<string, Task<PinContent>>? RetranslateWithTargetAsync = null);
 
     /// <summary>逐块翻译的聚合结果。</summary>
     private sealed record BlockTranslation(

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -12,6 +13,7 @@ using Serilog;
 using TranslationApp.Core.Capture;
 using TranslationApp.Core.Placement;
 using TranslationApp.Core.Settings;
+using TranslationApp.Core.Translation;
 using TranslationApp.Interop;
 
 namespace TranslationApp.Windows;
@@ -70,6 +72,9 @@ public partial class PinWindow : Window
     /// <summary>强制翻译入口（v1.2 ③-C：「识别语言与目标语言相同」跳过态的补救；null = 不可用）。</summary>
     private readonly Func<Task<PinContent>>? _forceTranslateAsync;
 
+    /// <summary>「目标语言」切换入口（2026-11-07）：按新目标语言重翻本张钉图；null = 占位钉图不可用。</summary>
+    private readonly Func<string, Task<PinContent>>? _retranslateWithTargetAsync;
+
     /// <summary>覆盖块圆角（14.3.9：`Radius.Control`(8 DIP) 按 k 换算到图像像素，**相机换算而非写死**）。</summary>
     private readonly double _coverRadiusDip;
 
@@ -121,6 +126,13 @@ public partial class PinWindow : Window
     /// <summary>强制翻译进行中（防重复点击，③-C）。</summary>
     private bool _forceTranslating;
 
+    /// <summary>目标语言切换进行中（防重复点击）。</summary>
+    private bool _retargeting;
+
+    /// <summary>目标语言菜单当前实例（开着时二次点击 = 收起；2026-11-07 修复「二次点击又打开」）。</summary>
+    private ContextMenu? _targetLanguageMenu;
+
+
     /// <summary>已安排过一次 Loaded 优先级重摆放（防重入）。</summary>
     private bool _dpiHopPending;
 
@@ -140,7 +152,8 @@ public partial class PinWindow : Window
         BitmapSource source, int imageWidth, int imageHeight, int originX, int originY,
         AppSettings settings, PinContent? content = null,
         Func<Task<PinContent>>? retryAsync = null, Action? openInQuickWindow = null,
-        Func<Task<PinContent>>? forceTranslateAsync = null)
+        Func<Task<PinContent>>? forceTranslateAsync = null,
+        Func<string, Task<PinContent>>? retranslateWithTargetAsync = null)
     {
         InitializeComponent();
 
@@ -152,6 +165,7 @@ public partial class PinWindow : Window
         _retryAsync = retryAsync;
         _openInQuickWindow = openInQuickWindow;
         _forceTranslateAsync = forceTranslateAsync;
+        _retranslateWithTargetAsync = retranslateWithTargetAsync;
         _coverRadiusDip = ((CornerRadius)FindResource("Radius.Control")).TopLeft;
         _cardRadiusDip = ((CornerRadius)FindResource("Radius.Card")).TopLeft;
 
@@ -811,6 +825,114 @@ public partial class PinWindow : Window
 
     private async void OnForceTranslateClick(object sender, RoutedEventArgs e) => await ForceTranslateAsync();
 
+    // ---------------- 目标语言切换（2026-11-07） ----------------
+
+    /// <summary>
+    /// 「目标语言」按钮：弹出目标语言菜单（勾选当前项），选择后按新目标语言重翻本张钉图。
+    /// 没有原文（占位钉图）时按钮隐藏，菜单不会出现。
+    /// </summary>
+    private void OnTargetLanguageClick(object sender, RoutedEventArgs e)
+    {
+        if (_retranslateWithTargetAsync is null || _content?.HasSource != true)
+        {
+            return;
+        }
+
+        // 状态机（实测时序，out/menu-repro/log.txt）：菜单开着时点按钮 → WPF 在 MouseDown 自动关菜单，
+        // 但 Closed 事件**延迟到 Click 之后**才触发，且同一次物理点击会连发两次 Click。
+        // 因此「菜单对象还活着」（Closed 尚未清空）= 处于打开流程中：本次 Click 无论 IsOpen 状态
+        // 一律视为「收起」，绝不重开；Closed 清空之后才是正常的「再点打开」。
+        if (_targetLanguageMenu is not null)
+        {
+            if (_targetLanguageMenu.IsOpen)
+            {
+                _targetLanguageMenu.IsOpen = false;
+            }
+            return;
+        }
+
+        var current = _content.CurrentTargetLanguage ?? _settings.TargetLanguage;
+        var menu = new ContextMenu();
+        foreach (var option in TranslationLanguages.TargetOptions)
+        {
+            var item = new MenuItem
+            {
+                Header = option.Display,
+                Tag = option.Code,
+                IsCheckable = true,
+                IsChecked = string.Equals(option.Code, current, StringComparison.OrdinalIgnoreCase),
+            };
+            item.Click += OnTargetLanguageSelected;
+            menu.Items.Add(item);
+        }
+
+        menu.Closed += (_, _) => _targetLanguageMenu = null;
+        _targetLanguageMenu = menu;
+        menu.PlacementTarget = TargetLanguageButton;
+        menu.Placement = PlacementMode.Top;
+        menu.IsOpen = true;
+    }
+
+    private async void OnTargetLanguageSelected(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem { Tag: string target } || _retranslateWithTargetAsync is null)
+        {
+            return;
+        }
+
+        if (string.Equals(target, _content?.CurrentTargetLanguage ?? _settings.TargetLanguage, StringComparison.OrdinalIgnoreCase))
+        {
+            return; // 选的就是当前语言：无需重翻
+        }
+
+        // 与重试/强制翻译同一套防重入与异常兜底（async void 事件链不得带崩进程）
+        try
+        {
+            if (_retargeting)
+            {
+                return;
+            }
+
+            _retargeting = true;
+            UpdateToolbarState();
+            ShowToast("正在切换目标语言…");
+
+            var content = await _retranslateWithTargetAsync(target);
+            UpdateContent(content, keepUserChoice: false);
+            ShowToast(content.HasTranslation || content.HasPanel
+                ? $"译文已切换为{TranslationLanguages.DisplayName(target)}"
+                : content.StatusMessage ?? "翻译未成功");
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "钉图切换目标语言失败");
+            ShowToast("切换失败，请稍后再试");
+        }
+        finally
+        {
+            _retargeting = false;
+            UpdateToolbarState();
+        }
+    }
+
+    /// <summary>目标语言短名（工具条按钮空间有限，单字/双字直读）。</summary>
+    private string TargetShortName(string? code)
+    {
+        var effective = code ?? _settings.TargetLanguage;
+        return effective switch
+        {
+            "zh-CN" => "中",
+            "en" => "EN",
+            "ja" => "日",
+            "ko" => "韩",
+            "fr" => "法",
+            "de" => "德",
+            "ru" => "俄",
+            "es" => "西",
+            _ => effective,
+        };
+    }
+
     // ---------------- 工具条（出现 / 淡出 / 启用禁用 / 摆放） ----------------
 
     private void UpdateToolbarState()
@@ -831,6 +953,15 @@ public partial class PinWindow : Window
             ? Visibility.Visible
             : Visibility.Collapsed;
         OpenQuickButton.Visibility = _openInQuickWindow is not null ? Visibility.Visible : Visibility.Collapsed;
+
+        // 目标语言切换：有原文即可用；文字与 ToolTip 跟随当前生效目标（内容值 → 设置值兜底）
+        var currentTarget = _content?.CurrentTargetLanguage ?? _settings.TargetLanguage;
+        TargetLanguageButton.Visibility = _retranslateWithTargetAsync is not null && _content?.HasSource == true
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        TargetLanguageText.Text = TargetShortName(currentTarget);
+        ToolTipService.SetToolTip(TargetLanguageButton,
+            $"切换目标语言（当前：{TranslationLanguages.DisplayName(currentTarget)}），选择后重新翻译这张钉图");
 
         ZoomResetText.Text = PinToolbarRules.FormatZoom(_zoom);
 

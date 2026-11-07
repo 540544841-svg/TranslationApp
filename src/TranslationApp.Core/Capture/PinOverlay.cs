@@ -57,6 +57,12 @@ public sealed record PinContent(
     /// <summary>面板高度（DIP）；&gt; 0 时钉图窗口的物理高度 = 图像像素 × 缩放 + 面板 DIP × 屏缩放。</summary>
     public double PanelHeightDip { get; init; }
 
+    /// <summary>
+    /// 本张钉图译文使用的目标语言码（2026-11-07 工具条「目标语言」切换用）；
+    /// null = 占位/未知内容，界面回退到设置值显示。
+    /// </summary>
+    public string? CurrentTargetLanguage { get; init; }
+
     /// <summary>没有任何覆盖内容（钉图只剩图片，切换按钮将被禁用并说明原因）。</summary>
     public static PinContent Empty { get; } = new([]);
 
