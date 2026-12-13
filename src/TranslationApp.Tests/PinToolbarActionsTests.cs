@@ -155,11 +155,14 @@ public sealed class PinToolbarActionsTests
     }
 
     [Fact]
-    public void 条带摆放_缩到下限以下或非法输入时_整体隐藏()
+    public void 条带摆放_缩到下限以下不再隐藏_由换行承接()
     {
-        // 可用宽 20、工具条 200 → scale 0.1 < 0.5 → 隐藏（快捷键与右键菜单仍可用）
-        Assert.False(PinToolbarRules.ResolveBandPlacement(40, 200, 10).Visible);
-        Assert.False(PinToolbarRules.ResolveBandPlacement(0, 200, 8).Visible);
+        // 小选区修复（2026-11-08）：可用宽 40、工具条 200 → scale 0.2 夹到下限 0.5，仍可见（超宽由换行承接）
+        var tiny = PinToolbarRules.ResolveBandPlacement(40, 200, 10);
+        Assert.True(tiny.Visible);
+        Assert.Equal(PinToolbarRules.MinScale, tiny.Scale, 6);
+        Assert.True(PinToolbarRules.ResolveBandPlacement(200, 500, 8).Visible);
+        Assert.False(PinToolbarRules.ResolveBandPlacement(0, 200, 8).Visible); // 非法输入保留隐藏
         Assert.False(PinToolbarRules.ResolveBandPlacement(400, 0, 8).Visible);
     }
 

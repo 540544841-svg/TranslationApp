@@ -48,8 +48,11 @@ public sealed class BingTranslator : ITranslator
 
     public BingTranslator(HttpClientProvider httpProvider) => _httpProvider = httpProvider;
 
-    /// <summary>Bing 在国内网络可直连，仅当代理设置为「全局」时才走代理（FR-018）。</summary>
-    private HttpClient Http => _httpProvider.Get(ProxyScope.All);
+    /// <summary>
+    /// Bing 出口锁死直连（2026-11-09）：代理软件会把 cn.bing.com 的令牌页 / ttranslatev3 会话弄坏
+    /// （401、空响应、页面结构异常），所以无论「代理作用范围」怎么设都不走代理，系统代理也绕过。
+    /// </summary>
+    private HttpClient Http => _httpProvider.GetDirect();
 
     public string Id => "bing";
 

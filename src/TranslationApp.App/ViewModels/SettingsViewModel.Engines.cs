@@ -109,7 +109,10 @@ public partial class SettingsViewModel
         AddField(card, new EngineFieldViewModel(
             "SecretKey", "经 DPAPI 加密后落盘，配置文件中无明文",
             EngineFieldKind.Secret, SecretStore.Unprotect(_settings.TencentSecretKeyEncrypted) ?? "",
-            v => Save(s => s.TencentSecretKeyEncrypted = SecretStore.Protect(v)),
+            v => Save(s => ProtectSecret(
+                v,
+                encrypted => s.TencentSecretKeyEncrypted = encrypted,
+                () => EngineMessage = "系统加密服务不可用，密钥未保存")),
             _ => card.HandleFieldChanged()));
 
         AddField(card, new EngineFieldViewModel(
@@ -138,7 +141,10 @@ public partial class SettingsViewModel
         AddField(card, new EngineFieldViewModel(
             "密钥", "经 DPAPI 加密后落盘，配置文件中无明文",
             EngineFieldKind.Secret, SecretStore.Unprotect(_settings.BaiduAppKeyEncrypted) ?? "",
-            v => Save(s => s.BaiduAppKeyEncrypted = SecretStore.Protect(v)),
+            v => Save(s => ProtectSecret(
+                v,
+                encrypted => s.BaiduAppKeyEncrypted = encrypted,
+                () => EngineMessage = "系统加密服务不可用，密钥未保存")),
             _ => card.HandleFieldChanged()));
 
         return card;
@@ -154,7 +160,10 @@ public partial class SettingsViewModel
         AddField(card, new EngineFieldViewModel(
             "订阅密钥", "Azure 门户 → Translator 资源 → 密钥和终结点",
             EngineFieldKind.Secret, SecretStore.Unprotect(_settings.AzureSubscriptionKeyEncrypted) ?? "",
-            v => Save(s => s.AzureSubscriptionKeyEncrypted = SecretStore.Protect(v)),
+            v => Save(s => ProtectSecret(
+                v,
+                encrypted => s.AzureSubscriptionKeyEncrypted = encrypted,
+                () => EngineMessage = "系统加密服务不可用，密钥未保存")),
             _ => card.HandleFieldChanged()));
 
         AddField(card, new EngineFieldViewModel(
@@ -178,7 +187,10 @@ public partial class SettingsViewModel
         AddField(card, new EngineFieldViewModel(
             "Authentication Key", "经 DPAPI 加密后落盘，配置文件中无明文",
             EngineFieldKind.Secret, SecretStore.Unprotect(_settings.DeepLApiKeyEncrypted) ?? "",
-            v => Save(s => s.DeepLApiKeyEncrypted = SecretStore.Protect(v)),
+            v => Save(s => ProtectSecret(
+                v,
+                encrypted => s.DeepLApiKeyEncrypted = encrypted,
+                () => EngineMessage = "系统加密服务不可用，密钥未保存")),
             card.HandleDeepLKeyChanged,
             width: 260));
 

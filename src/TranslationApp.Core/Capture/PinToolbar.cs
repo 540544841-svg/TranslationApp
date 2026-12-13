@@ -197,8 +197,9 @@ public static class PinToolbarRules
 
     /// <summary>
     /// **条带**摆放（v1.2 修复批 ④：工具条移到图片下方的常驻条带里，不再浮在图片上）：
-    /// 只受宽度约束——条带高度是界面常量（不随缩放变化、也永不遮挡图片文字），高度不再参与隐藏判定；
-    /// 窄窗口里按比例缩小，缩到 <see cref="MinScale"/> 以下时整体隐藏（全部动作仍有快捷键与右键菜单）。
+    /// 只受宽度约束——条带高度随内容自适应（换行会变高，窗口随之增高）、永不遮挡图片文字；
+    /// 窄窗口里按比例缩小，**缩到 <see cref="MinScale"/> 下限后不再隐藏**（2026-11-08 小选区修复：
+    /// 小选区钉图此前会整体消失），超出的宽度由条带**换行**（WrapPanel 两行）承接。
     /// 返回的水平偏移供 Left 对齐布局使用；条带用居中对齐时可只取 <see cref="PinToolbarPlacement.Scale"/>
     /// 与 <see cref="PinToolbarPlacement.Visible"/>（偏移与居中结果一致）。
     /// </summary>
@@ -212,14 +213,12 @@ public static class PinToolbarRules
         var available = windowWidth - (2 * margin);
         if (available <= 0)
         {
+            // 窗口宽 ≤ 2×边距：没有任何有意义的空间，保留隐藏（其余场景一律可见）
             return new PinToolbarPlacement(0, 1, false);
         }
 
         var scale = Math.Min(1.0, available / toolbarWidth);
-        if (scale < MinScale)
-        {
-            return new PinToolbarPlacement(0, 1, false);
-        }
+        scale = Math.Max(MinScale, scale); // 下限由换行承接，不再隐藏
 
         var width = toolbarWidth * scale;
         return new PinToolbarPlacement(Math.Max(margin, (windowWidth - width) / 2), scale, true);

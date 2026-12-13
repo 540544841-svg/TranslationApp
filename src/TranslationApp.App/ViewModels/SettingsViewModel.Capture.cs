@@ -117,6 +117,10 @@ public partial class SettingsViewModel
     [ObservableProperty]
     private bool _ocrLanguageMissing;
 
+    /// <summary>系统没有西里尔（俄语）识别器：俄语截图会读成拉丁乱码，提示里带安装指引（2026-11-09）。</summary>
+    [ObservableProperty]
+    private bool _ocrCyrillicMissing;
+
     /// <summary>OCR 语言包状态提示（可用语言列表 / 回退说明 / 缺失指引）。</summary>
     [ObservableProperty]
     private string _ocrMessage = "";
@@ -190,6 +194,7 @@ public partial class SettingsViewModel
 
         OcrUnavailable = !status.IsAvailable;
         OcrLanguageMissing = status.IsFallback;
+        OcrCyrillicMissing = status.IsAvailable && !OcrLanguages.HasCyrillicCapability(status.Available);
 
         if (!status.IsAvailable)
         {
@@ -203,9 +208,12 @@ public partial class SettingsViewModel
             return;
         }
 
-        OcrMessage = $"系统可用识别语言：{string.Join("、", status.Available.Select(tag => tag.DisplayName))}；"
+        var message = $"系统可用识别语言：{string.Join("、", status.Available.Select(tag => tag.DisplayName))}；"
                       + "识别语言为「自动」时按实际识别语言决定翻译源语言（中英各识别一次择优），"
                       + "显式指定时以其作为翻译源语言。";
+        OcrMessage = OcrCyrillicMissing
+            ? message + Environment.NewLine + OcrLanguages.CyrillicPackMissingMessage
+            : message;
     }
 }
 

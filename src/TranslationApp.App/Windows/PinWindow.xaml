@@ -106,7 +106,7 @@
                             Background="{DynamicResource Brush.Window}" BorderThickness="1"
                             BorderBrush="{DynamicResource Brush.Border}" Effect="{StaticResource Shadow.Popup}">
                         <TextBlock x:Name="StatusText" FontSize="{StaticResource FontSize.Caption}"
-                                   Foreground="{DynamicResource Brush.TextSecondary}" TextWrapping="NoWrap"/>
+                                   Foreground="{DynamicResource Brush.TextSecondary}" TextWrapping="Wrap"/>
                     </Border>
 
                     <!-- 缩放由代码设置 LayoutTransform（窄窗口里按比例缩小，见 UpdateToolbarPlacement） -->
@@ -114,7 +114,8 @@
                             Background="{DynamicResource Brush.Window}" BorderThickness="1"
                             BorderBrush="{DynamicResource Brush.Border}" CornerRadius="{StaticResource Radius.Control}"
                             Effect="{StaticResource Shadow.Popup}">
-                        <StackPanel x:Name="ToolbarPanel" Orientation="Horizontal">
+                        <!-- WrapPanel：窄窗口（小选区）时按钮自动换行成两行，功能永不因挤压消失 -->
+                        <WrapPanel x:Name="ToolbarPanel" HorizontalAlignment="Center" VerticalAlignment="Center">
                             <Button x:Name="ToggleLayerButton" Style="{StaticResource IconButton.PinToggle}"
                                     Click="OnToggleLayerClick" ToolTipService.ShowOnDisabled="True">
                                 <TextBlock Style="{StaticResource IconButton.PinGlyph}" Text="{StaticResource Icon.Swap}"/>
@@ -162,7 +163,7 @@
 
                             <Button x:Name="CloseButton" Style="{StaticResource IconButton.Close}"
                                     Click="OnCloseClick" ToolTipService.ShowOnDisabled="True"/>
-                        </StackPanel>
+                        </WrapPanel>
                     </Border>
                 </StackPanel>
             </Grid>

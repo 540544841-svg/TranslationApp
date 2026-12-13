@@ -207,6 +207,61 @@ public sealed class OcrLanguageTests
         Assert.Equal(string.Empty, OcrLanguages.ReconcileWithScript(string.Empty, "Hello world"));
     }
 
+    // ---------- 西里尔（俄语截图修复，2026-11-09） ----------
+
+    /// <summary>用户截图里的俄语原文：en/zh 引擎都会映射成错误源语言，文本本身足以判定为俄语。</summary>
+    private const string RussianSample = "грот для рыбок";
+
+    [Fact]
+    public void Reconcile_西里尔文本一律判为俄语()
+    {
+        // en-US 引擎读俄语 → 映射 en；zh 引擎读俄语 → 映射 zh-CN；都必须纠正为 ru
+        Assert.Equal("ru", OcrLanguages.ReconcileWithScript("en", RussianSample));
+        Assert.Equal("ru", OcrLanguages.ReconcileWithScript("zh-CN", "Грот для рыбок и аквариум"));
+        Assert.Equal("ru", OcrLanguages.ReconcileWithScript("ru", RussianSample));
+    }
+
+    [Fact]
+    public void Reconcile_映射为俄语而文本实为拉丁成段时_交回自动检测()
+    {
+        Assert.Null(OcrLanguages.ReconcileWithScript("ru", "Hello world, this is a song lyric line"));
+    }
+
+    [Fact]
+    public void Reconcile_非俄语西里尔交回自动检测()
+    {
+        // 前提：这些文本确实判定为「西里尔成段」，否则测的不是本条分支
+        Assert.True(OcrScriptScoring.IsCyrillicDominant("Київ — столиця України"));
+
+        // 乌克兰语 / 白俄罗斯语 / 塞尔维亚语 / 哈萨克语：含各自特征字母，不得硬判 ru
+        Assert.Null(OcrLanguages.ReconcileWithScript("ru", "Київ — столиця України"));
+        Assert.Null(OcrLanguages.ReconcileWithScript("en", "Мінск — сталіца Беларусі"));
+        Assert.Null(OcrLanguages.ReconcileWithScript("en", "Београд је главни град Србије"));
+        Assert.Null(OcrLanguages.ReconcileWithScript("en", "Қазақстан Республикасы"));
+
+        // 纯俄语（含 ё）仍判 ru
+        Assert.Equal("ru", OcrLanguages.ReconcileWithScript("en", "грот для рыбок"));
+        Assert.Equal("ru", OcrLanguages.ReconcileWithScript("en", "Ёжик в тумане"));
+    }
+
+    [Theory]
+    [InlineData("ru-RU")]
+    [InlineData("uk-UA")]
+    [InlineData("bg-BG")]
+    public void HasCyrillicCapability_识别到西里尔语言包(string tag) =>
+        Assert.True(OcrLanguages.HasCyrillicCapability([new OcrLanguageTag(tag, tag)]));
+
+    [Fact]
+    public void HasCyrillicCapability_本机三类语言包都不含西里尔() =>
+        Assert.False(OcrLanguages.HasCyrillicCapability(MachineLanguages));
+
+    [Fact]
+    public void HasCyrillicCapability_空列表为false()
+    {
+        Assert.False(OcrLanguages.HasCyrillicCapability([]));
+        Assert.False(OcrLanguages.HasCyrillicCapability(null));
+    }
+
     [Fact]
     public void MissingPackMessage_ContainsInstallGuidance()
     {

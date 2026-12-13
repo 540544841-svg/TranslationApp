@@ -64,6 +64,7 @@ public sealed class HttpClientProvider : IDisposable
 {
     private readonly object _gate = new();
     private readonly Dictionary<ProxyScope, (string Key, HttpClient Client)> _cache = new();
+    private HttpClient? _directClient;
 
     /// <summary>由宿主注入当前代理配置（返回 null 表示不使用代理）。</summary>
     public Func<ProxyScope, ProxyOptions?>? ProxyResolver { get; set; }
@@ -105,6 +106,19 @@ public sealed class HttpClientProvider : IDisposable
         }
     }
 
+    /// <summary>
+    /// 取得**永不走代理**的客户端（系统代理也绕过，且不询问 <see cref="ProxyResolver"/>）。
+    /// Bing 专用（2026-11-09）：代理软件会破坏 cn.bing.com 的令牌页与 ttranslatev3 会话
+    /// （401 / 空响应），所以 Bing 的出口必须锁死直连。该客户端与代理配置无关，永久复用。
+    /// </summary>
+    public HttpClient GetDirect()
+    {
+        lock (_gate)
+        {
+            return _directClient ??= TranslationHttpClientFactory.CreateDirect();
+        }
+    }
+
     public void Dispose()
     {
         lock (_gate)
@@ -117,6 +131,9 @@ public sealed class HttpClientProvider : IDisposable
             }
 
             _cache.Clear();
+
+            _directClient?.Dispose();
+            _directClient = null;
         }
     }
 }

@@ -239,4 +239,76 @@ public sealed class OcrScriptScoringTests
         Assert.True(OcrScriptScoring.Score("abcde f") > OcrScriptScoring.EscapeScoreThreshold);
         Assert.False(OcrScriptScoring.ShouldPreferSecondary(LatinShapedWithTwoCjk, "abcde f", 1000, 1000));
     }
+
+    // ---------- 西里尔 / 俄语截图（2026-11-09 修复） ----------
+
+    /// <summary>用户截图里被 en-US 引擎读成形近拉丁乱码的正确俄语原文（грот для рыбок = 鱼缸洞穴）。</summary>
+    private const string RussianSample = "грот для рыбок";
+
+    /// <summary>en-US 引擎对同一段俄语的典型输出：西里尔被读成形近拉丁字母/数字。</summary>
+    private const string RussianGarbageLatin = "rp0TAJIRPb1 60K";
+
+    [Theory]
+    [InlineData("грот для рыбок", true)]
+    [InlineData("Грот для рыбок и аквариум", true)]
+    [InlineData("подключение к серверу Windows", true)]   // 俄语夹英文术语
+    [InlineData("раз два три four five six seven", false)] // 俄英对半：不构成西里尔成段
+    [InlineData("hello world this is english", false)]
+    [InlineData("今天天气真好，我们一起去看鱼吧", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void IsCyrillicDominant_按西里尔字母占比判定(string? text, bool expected) =>
+        Assert.Equal(expected, OcrScriptScoring.IsCyrillicDominant(text));
+
+    [Fact]
+    public void Score_西里尔保持中性_但计入内容量()
+    {
+        // 西里尔不参与拉丁/CJK 方向打分（0 = 中性），这是「不能用条件③判俄语候选」的原因
+        Assert.Equal(0, OcrScriptScoring.Score(RussianSample), 6);
+        Assert.Equal(12, OcrScriptScoring.ContentChars(RussianSample));
+    }
+
+    [Theory]
+    [InlineData("грот для рыбок", false)]                    // 俄语
+    [InlineData("Ёжик в тумане", false)]                      // 俄语：ё 属于俄语正字法，不是「非俄语标记」
+    [InlineData("Київ — столиця України", true)]              // 乌克兰语：і ї
+    [InlineData("Мінск — сталіца Беларусі", true)]            // 白俄罗斯语：і
+    [InlineData("Београд је главни град Србије", true)]       // 塞尔维亚语：ј
+    [InlineData("Қазақстан Республикасы", true)]              // 哈萨克语：қ ң
+    [InlineData("Татарстан Республикасы", false)]             // 鞑靼语这句恰好都是俄语共有字母 → 无法区分，按俄语处理
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void HasNonRussianCyrillicMarkers_按特征字母区分(string? text, bool expected) =>
+        Assert.Equal(expected, OcrScriptScoring.HasNonRussianCyrillicMarkers(text));
+
+    [Fact]
+    public void ShouldPreferSecondary_拉丁形近字乱码不得推翻正确俄语()
+    {
+        Assert.True(OcrScriptScoring.IsCyrillicDominant(RussianSample));
+
+        // 两参数（旧口径）与四参数（几何口径）都必须拦住：г→r、р→p、о→0 的乱码得分更高也不能翻盘
+        Assert.False(OcrScriptScoring.ShouldPreferSecondary(RussianSample, RussianGarbageLatin));
+        Assert.False(OcrScriptScoring.ShouldPreferSecondary(RussianSample, RussianGarbageLatin, 1000, 1000));
+        Assert.StartsWith("条件④", OcrScriptScoring.DescribeDecision(RussianSample, RussianGarbageLatin, 1000, 1000));
+    }
+
+    [Fact]
+    public void ShouldPreferSecondary_俄语候选胜过拉丁乱码()
+    {
+        // 反向：主候选是 en 引擎的乱码，次候选是 ru 引擎（或 Paddle 西里尔模型）的正确俄语
+        Assert.True(OcrScriptScoring.ShouldPreferSecondary(RussianGarbageLatin, RussianSample, 1000, 1000));
+        Assert.True(OcrScriptScoring.ShouldPreferSecondary(RussianGarbageLatin, "грот для рыбок и аквариум"));
+        Assert.Equal(
+            "全部条件命中（⑤ 次候选为西里尔成段）",
+            OcrScriptScoring.DescribeDecision(RussianGarbageLatin, RussianSample, 1000, 1000));
+    }
+
+    [Fact]
+    public void ShouldPreferSecondary_中文成段时不被夹带的俄语候选整段替换()
+    {
+        // 主候选是 20+ 字的正确中文，次候选只认出界面里夹的一个俄语词：条件⑤ 的 CJK 保护必须拦住
+        const string ChineseWithRussianWord = "这是翻译软件的设置界面，语言列表里有 Русский 这一项可以添加";
+        Assert.False(OcrScriptScoring.ShouldPreferSecondary(
+            ChineseWithRussianWord, "Русский", 1000, 1000));
+    }
 }

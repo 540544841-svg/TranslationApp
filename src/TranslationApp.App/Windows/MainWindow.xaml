@@ -4168,6 +4168,9 @@
                                         <DataTrigger Binding="{Binding OcrLanguageMissing}" Value="True">
                                             <Setter Property="Foreground" Value="{DynamicResource Brush.Warning}"/>
                                         </DataTrigger>
+                                        <DataTrigger Binding="{Binding OcrCyrillicMissing}" Value="True">
+                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Warning}"/>
+                                        </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
                             </TextBlock.Style>

@@ -43,9 +43,18 @@
 > 本节由 `mem` 自动维护，勿手改。
 
 当前项目：TranslationApp（in_progress）
-下一步：挂起项：发版自测的上传后回读补跑；或按新需求继续
+下一步：复测俄语截图翻译与开代理时 Bing 翻译；确认后提交本批（审查修复+此前 OCR/工具条改动+install-ocr-ru.ps1），推 GitHub 看 CI setup 冒烟是否通过
 最近：
-- 2026-11-07 目标语言菜单二次点击修复经用户实测通过；复现脚本 out/menu-repro 已清理
-- 2026-11-07 目标语言菜单二次点击根因实测确认（out/menu-repro/log.txt）：Click 时菜单已被系统关闭且 Cl…
-- 2026-11-07 重修目标语言菜单二次点击：Closed 时刻不可靠改为打开时刻+400ms 窗口判定（穷尽 Click 先/后于自动关闭…
+- 2026-12-13 Ponytail 全量审查并修复：Core 7 处（ClipboardMonitor 关闭竞态、本地 API 常数时间 …
+- 2026-11-15 v0.3.6 Bing 锁死直连：工厂新增 CreateDirect（UseProxy=false），HttpClien…
+- 2026-11-09 v0.3.5 区分非俄语西里尔：OcrScriptScoring 新增特征字母判定（乌克兰/白俄/塞/马/哈萨克/鞑靼等…
+自动存档：1 条，最近 12-13 05:10（未整理）
+代码图谱：2 个项目（看书软件/自动选品，缓存 0 天）｜找模块 mem code <词>
 <!-- mem:brief:end -->
+
+<!-- mem:testgate:start -->
+## 交付门禁（mem init 自动生成）
+
+- 任何代码改动在声称「已完成」前，必须实际运行标准测试命令并把输出贴进答复：`dotnet test`
+- 测试不存在或未通过时，如实标注「未验证」，不得声称完成
+<!-- mem:testgate:end -->

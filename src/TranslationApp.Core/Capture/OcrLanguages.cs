@@ -45,6 +45,42 @@ public static class OcrLanguages
         + "（添加语言 → 可选功能：光学字符识别），完成后重启本程序。";
 
     /// <summary>
+    /// 系统装了 OCR 语言包、但没有任何西里尔（俄语等）识别器时的提示：
+    /// 俄语截图会被 en/zh 引擎读成形近拉丁字母的乱码（г→r、р→p、о→0、т→T），
+    /// 翻译结果就是原样的乱码——必须装俄语识别包才能正确识别（2026-11-09）。
+    /// </summary>
+    public const string CyrillicPackMissingMessage =
+        "系统未安装西里尔（俄语）OCR 识别包，俄语截图会被读成形近拉丁字母的乱码。"
+        + "请在「设置 → 时间和语言 → 语言和区域」添加「Русский (Россия)」，"
+        + "并在该语言的可选功能中勾选「光学字符识别」，安装后重启本程序。";
+
+    /// <summary>西里尔文字体系的 Windows 语言标签前缀（ru / uk / be / bg / sr / mk / kk / ky / tg / mn …）。</summary>
+    private static readonly string[] CyrillicLanguagePrefixes =
+    [
+        "ru", "uk", "be", "bg", "sr", "mk", "kk", "ky", "tg", "mn", "tt", "ba", "ce", "cv", "os", "sah", "udm",
+    ];
+
+    /// <summary>系统可用语言里是否至少有一个西里尔识别器（决定俄语截图能否被正确识别）。</summary>
+    public static bool HasCyrillicCapability(IReadOnlyList<OcrLanguageTag>? available)
+    {
+        if (available is null)
+        {
+            return false;
+        }
+
+        foreach (var tag in available)
+        {
+            var language = tag.Tag.Split('-', 2, StringSplitOptions.TrimEntries)[0].ToLowerInvariant();
+            if (CyrillicLanguagePrefixes.Contains(language, StringComparer.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Windows OCR 语言标签（BCP-47，如 zh-Hans-CN / en-US / ja）→ 内部翻译语言码（= Google 码）。
     /// 返回 null 表示不强制源语言（保持自动检测）：要么语言不认识，
     /// 要么对应码不在本程序的源语言列表里（如繁体中文 zh-Hant），强行写入会让小窗语言下拉显示空白。
@@ -112,6 +148,9 @@ public static class OcrLanguages
     /// 映射结果为 zh/ja/ko 而 <see cref="OcrScriptScoring.Score"/> 判定文本实为拉丁（得分 &gt; 0.5）时返回 null
     /// （保持引擎自动检测、**不触发「识别语言 = 目标语言」跳过**）——防 zh 引擎把英文识别成 CJK 乱码后被误跳过；
     /// 反向同理（映射为拉丁语言而文本实为 CJK，得分 &lt; −0.5 → 返回 null，防 en 引擎把中文识别成拉丁碎片后被强制送英→?）。
+    /// 西里尔文本（2026-11-09 俄语截图修复）：语言表内唯一的西里尔语言是俄语，直接判为 <c>ru</c>，
+    /// 覆盖 en/zh 引擎映射出的错误源语言；但含乌克兰/白俄/塞/马/哈萨克等特征字母时交回自动检测
+    /// （硬判 ru 会把乌克兰语等按俄语翻）；映射为 ru 而文本实为拉丁成段时同样交回自动检测。
     /// 得分在中性区间（含纯数字 / 空文本）时维持映射结果：对账只纠正**方向性冲突**，不做二次猜测。
     /// </summary>
     public static string? ReconcileWithScript(string? mappedCode, string? text)
@@ -119,6 +158,14 @@ public static class OcrLanguages
         if (string.IsNullOrWhiteSpace(mappedCode))
         {
             return mappedCode;
+        }
+
+        // 西里尔成段：不论引擎标签是什么，文本本身已经说明这是西里尔文字（г/р/о/т 不会被非西里尔引擎正确产出）。
+        // 但西里尔不等于俄语：乌克兰语的 і/ї/є/ґ、白俄的 ў、塞/马的 ђ/ћ/џ/љ/њ、哈萨克等的 ә/қ/ң/ө/ұ/ү
+        // 出现时交回翻译引擎自动检测，别把乌克兰语等按俄语翻。
+        if (OcrScriptScoring.IsCyrillicDominant(text))
+        {
+            return OcrScriptScoring.HasNonRussianCyrillicMarkers(text) ? null : "ru";
         }
 
         var score = OcrScriptScoring.Score(text);
@@ -134,6 +181,12 @@ public static class OcrLanguages
         if (!mappedIsCjk && score < -ScriptConflictThreshold)
         {
             return null; // 映射为拉丁（等）而文本实为 CJK
+        }
+
+        if (string.Equals(mappedCode, "ru", StringComparison.OrdinalIgnoreCase)
+            && score > ScriptConflictThreshold)
+        {
+            return null; // 映射为俄语而文本实为拉丁成段（ru 引擎读英文）→ 交回自动检测
         }
 
         return mappedCode;

@@ -61,12 +61,12 @@ public sealed class WindowsOcrEngine : IOcrEngine
     }
 
     /// <summary>
-    /// auto 双跑择优（C-⑥）：配置文件语言引擎与 en-US 引擎（若已安装且不同）各识别一次，
-    /// 按 <see cref="OcrScriptScoring"/> 的脚本合理性打分选优。修复的缺陷链路：
+    /// auto 多跑择优（C-⑥ + 2026-11-09 俄语修复）：候选引擎 = 配置文件语言引擎 → en-US → ru-RU（已安装才加），
+    /// 逐个识别后按 <see cref="OcrScriptScoring"/> 的脚本合理性**两两比较选优**。修复的缺陷链路：
     /// 中文系统上英文文本被 zh 引擎识别成 CJK 乱码 → 以 auto 送翻译 → 引擎检测为 zh → zh→zh 近直通 →
-    /// 乱码被当译文原位显示。双跑只多一次识别（百毫秒级）。
-    /// <para>覆盖率门控用**词框总面积**（几何量）：zh 乱码的字符数往往比英文原文更长，
-    /// 字符数比较会骗过门控；两个引擎看同一张图，识别正确时词框总面积必然接近。</para>
+    /// 乱码被当译文原位显示；俄语则被 en 引擎读成形近拉丁乱码（г→r、р→p、о→0），需要 ru 引擎参与择优才能脱困。
+    /// <para>覆盖率门控用**词框总面积**（几何量）：乱码的字符数往往比原文更长，
+    /// 字符数比较会骗过门控；各引擎看同一张图，识别正确时词框总面积必然接近。</para>
     /// </summary>
     private async Task<(OcrResult? Result, string? EngineTag)> RecognizeAutoAsync(
         byte[] bgra, int width, int height)
@@ -78,46 +78,76 @@ public sealed class WindowsOcrEngine : IOcrEngine
             return (null, null);
         }
 
-        var profileTag = profile.RecognizerLanguage.LanguageTag;
-        var en = TryCreateFromTag("en-US");
-        var enTag = en?.RecognizerLanguage.LanguageTag;
-        if (en is null || string.Equals(enTag, profileTag, StringComparison.OrdinalIgnoreCase))
+        var candidates = new List<(OcrEngine Engine, string Tag)>();
+        AddCandidate(candidates, profile);
+        AddCandidate(candidates, TryCreateFromTag("en-US"));
+        AddCandidate(candidates, TryCreateFromTag("ru-RU"));
+
+        if (candidates.Count == 1)
         {
-            // en-US 未安装或与配置文件语言引擎相同：单跑即可，无可择优
-            return await RecognizeWithEngineAsync(profile, bgra, width, height);
+            // 只有配置文件语言引擎可用（en/ru 都没装或与本引擎相同）：单跑即可，无可择优
+            return await RecognizeWithEngineAsync(candidates[0].Engine, bgra, width, height);
         }
 
-        var (primary, _) = await RecognizeWithEngineAsync(profile, bgra, width, height);
-        if (primary is null)
+        OcrResult? best = null;
+        string? bestTag = null;
+        foreach (var (engine, tag) in candidates)
         {
-            return (null, null);
-        }
+            var (result, actualTag) = await RecognizeWithEngineAsync(engine, bgra, width, height);
+            if (result is null)
+            {
+                Log.Information("auto 多跑择优：{Tag} 引擎识别失败，跳过", tag);
+                continue;
+            }
 
-        var (secondary, secondaryTag) = await RecognizeWithEngineAsync(en, bgra, width, height);
-        var primaryArea = TotalWordBoxArea(primary);
-        var secondaryArea = TotalWordBoxArea(secondary);
-        if (secondary is null
-            || !OcrScriptScoring.ShouldPreferSecondary(primary.Text, secondary.Text, secondaryArea, primaryArea))
-        {
-            // 决策日志从 Debug 提到 Information：只含得分 / 内容字符数 / 词框面积与命中条件，无识别内容（需求 6 脱敏）
+            var actual = actualTag ?? tag;
+            if (best is null)
+            {
+                best = result;
+                bestTag = actual;
+                continue;
+            }
+
+            var bestArea = TotalWordBoxArea(best);
+            var area = TotalWordBoxArea(result);
+            var prefer = OcrScriptScoring.ShouldPreferSecondary(best.Text, result.Text, area, bestArea);
+
+            // 只记打分元数据，不记录识别内容（需求 6 日志脱敏）；逃生口/西里尔规则生效时由 DescribeDecision 说明
             Log.Information(
-                "auto 双跑择优：保持配置文件语言引擎 {Tag}（profile 得分 {P:0.###}、内容 {PC} 字、词框 {PA:0} px²；"
-                + "en 得分 {S:0.###}、内容 {SC} 字、词框 {SA:0} px²；{Reason}）",
-                profileTag,
-                OcrScriptScoring.Score(primary.Text), OcrScriptScoring.ContentChars(primary.Text), primaryArea,
-                OcrScriptScoring.Score(secondary?.Text), OcrScriptScoring.ContentChars(secondary?.Text), secondaryArea,
-                secondary is null ? "en 引擎识别失败" : OcrScriptScoring.DescribeDecision(primary.Text, secondary.Text, secondaryArea, primaryArea));
-            return (primary, profileTag);
+                "auto 多跑择优：{Decision}（当前 {Current}：得分 {P:0.###}、词框 {PA:0} px²；"
+                + "候选 {Candidate}：得分 {S:0.###}、词框 {SA:0} px²；{Reason}）",
+                prefer ? $"改用 {actual}" : $"保持 {bestTag}",
+                bestTag,
+                OcrScriptScoring.Score(best.Text), bestArea,
+                actual,
+                OcrScriptScoring.Score(result.Text), area,
+                OcrScriptScoring.DescribeDecision(best.Text, result.Text, area, bestArea));
+
+            if (prefer)
+            {
+                best = result;
+                bestTag = actual;
+            }
         }
 
-        // 只记打分元数据，不记录识别内容（需求 6 日志脱敏）；逃生口生效时补标记便于线上归因（14.3.12.8）
-        var decision = OcrScriptScoring.DescribeDecision(primary.Text, secondary.Text, secondaryArea, primaryArea);
-        Log.Information(
-            "auto 双跑择优：en-US 引擎胜出{Escape}（en 得分 {S:0.###}、词框 {SA:0} px² > profile 得分 {P:0.###}、词框 {PA:0} px²），本次按 en-US 识别",
-            decision.Contains("逃生口", StringComparison.Ordinal) ? "（脚本冲突逃生口）" : "",
-            OcrScriptScoring.Score(secondary.Text), secondaryArea,
-            OcrScriptScoring.Score(primary.Text), primaryArea);
-        return (secondary, secondaryTag ?? "en-US");
+        return best is null ? (null, null) : (best, bestTag);
+    }
+
+    /// <summary>把引擎加入候选（去重：同语言标签只留先加入的那个，profile 优先）。</summary>
+    private static void AddCandidate(List<(OcrEngine Engine, string Tag)> candidates, OcrEngine? engine)
+    {
+        if (engine is null)
+        {
+            return;
+        }
+
+        var tag = engine.RecognizerLanguage.LanguageTag;
+        if (candidates.Any(candidate => string.Equals(candidate.Tag, tag, StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
+
+        candidates.Add((engine, tag));
     }
 
     /// <summary>识别结果的词框总面积（Σ word.BoundingRect 面积，图像像素²）：几何覆盖率门控的输入。</summary>

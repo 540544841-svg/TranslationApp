@@ -1136,6 +1136,8 @@ public partial class App : Application
             appSettings.PrivacyMode = on;
             _services!.GetRequiredService<ISettingsStore>().Save(appSettings);
             ApplyPrivacySideEffects(_services!, on);
+            // 托盘直改设置不会经过 VM setter：回填显示字段，否则设置页开关与托盘分裂
+            _services!.GetService<SettingsViewModel>()?.SyncPrivacyModeFromSettings();
             ShowTrayNotification("隐私模式",
                 on ? "隐私模式已开启：不再写入历史与日志" : "隐私模式已关闭",
                 NotificationIcon.Info);
@@ -1422,7 +1424,7 @@ public partial class App : Application
                 $"{engine.Name}{(engine.IsConfigured ? "" : "（未配置）")}",
                 profiles.DisplayName,
                 settings.PrivacyMode ? "开启" : "关闭",
-                DescribeHotkeyState(hotkeys, settings));
+                DescribeHotkeyState(hotkeys));
         }
         catch (Exception ex)
         {
@@ -1431,7 +1433,7 @@ public partial class App : Application
         }
     }
 
-    private static string DescribeHotkeyState(HotkeyManager? hotkeys, AppSettings settings)
+    private static string DescribeHotkeyState(HotkeyManager? hotkeys)
     {
         if (hotkeys is null)
         {
@@ -1837,7 +1839,6 @@ public partial class App : Application
             "把 EXE 移到用户目录，或改用便携模式。"),
     ];
 
-    /// <summary>把一个元素树按指定 DIP 尺寸排版后渲染成 PNG（不接入 PresentationSource）。</summary>
     /// <summary>
     /// 出图前把 Dispatcher 队列推空：渲染线程本身不跑消息循环，但视图模型里「今日印记」「最近落印」
     /// 这些数据是异步查库后落定的，不推队列只能拍到空态。只推本地队列，不触发任何网络请求。

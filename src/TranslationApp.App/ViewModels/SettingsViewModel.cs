@@ -1796,6 +1796,19 @@ public partial class SettingsViewModel : ObservableObject
     }
 
     partial void OnCleanClipboardTextChanged(bool value) => Save(s => s.CleanClipboardText = value);
+
+    /// <summary>托盘快捷开关已直接改写设置时回填显示字段（不走 setter：落盘与副作用托盘已做过，避免重放）。</summary>
+    public void SyncPrivacyModeFromSettings()
+    {
+#pragma warning disable MVVMTK0034
+        _privacyMode = _settings.PrivacyMode;
+#pragma warning restore MVVMTK0034
+        OnPropertyChanged(nameof(PrivacyMode));
+        OnPropertyChanged(nameof(WorkbenchPrivacyTag));
+        OnPropertyChanged(nameof(HoverLockedByPrivacy));
+        OnPropertyChanged(nameof(DoubleTapLockedByPrivacy));
+    }
+
     partial void OnProfileStatusTextChanged(string value) => RefreshProfileStatusOverride();
 
     /// <summary>让状态行在受限文件继续使用旧短语时，也能按 ProfileOverrides 的 9 键展示实际改动项。</summary>
@@ -1943,13 +1956,24 @@ public partial class SettingsViewModel : ObservableObject
         }
 
         // 密码经 DPAPI 加密后落盘，配置文件中不存在明文（FR-010/018）
-        SaveProxy(s => s.ProxyPasswordEncrypted = SecretStore.Protect(value));
+        SaveProxy(s => ProtectSecret(
+            value,
+            encrypted => s.ProxyPasswordEncrypted = encrypted,
+            () => ProxyMessage = "系统加密服务不可用，代理密码未保存"));
     }
 
     private void SaveProxy(Action<AppSettings> apply)
     {
         Save(apply);
         ProxyMessage = "";
+    }
+
+    private void SaveProxy(Func<AppSettings, bool> apply)
+    {
+        if (Save(apply))
+        {
+            ProxyMessage = "";
+        }
     }
 
     [RelayCommand]
@@ -2080,9 +2104,32 @@ public partial class SettingsViewModel : ObservableObject
     private static string NormalizeProxyScheme(string? value) =>
         string.Equals(value, "socks5", StringComparison.OrdinalIgnoreCase) ? "socks5" : "http";
 
-    private void Save(Action<AppSettings> apply)
+    private bool ProtectSecret(string? value, Action<string> assign, Action onFailure)
     {
-        apply(_settings);
+        if (!SecretStore.TryProtect(value, out var encrypted))
+        {
+            onFailure();
+            return false;
+        }
+
+        assign(encrypted);
+        return true;
+    }
+
+    private bool Save(Action<AppSettings> apply) => Save(settings =>
+    {
+        apply(settings);
+        return true;
+    });
+
+    private bool Save(Func<AppSettings, bool> apply)
+    {
+        if (!apply(_settings))
+        {
+            return false;
+        }
+
         _store.Save(_settings);
+        return true;
     }
 }

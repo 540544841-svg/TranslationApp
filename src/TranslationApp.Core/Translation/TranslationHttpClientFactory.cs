@@ -19,7 +19,19 @@ public static class TranslationHttpClientFactory
     /// </summary>
     /// <param name="proxy">代理（FR-018）；null 表示直连。</param>
     /// <param name="timeout">兜底超时，默认 60s。</param>
-    public static HttpClient Create(IWebProxy? proxy = null, TimeSpan? timeout = null)
+    public static HttpClient Create(IWebProxy? proxy = null, TimeSpan? timeout = null) =>
+        Build(proxy, timeout, bypassSystemProxy: false);
+
+    /// <summary>
+    /// 创建**永不走代理**的客户端（系统代理也绕过）。Bing 专用（2026-11-09）：
+    /// 用户的系统代理/代理软件会破坏 cn.bing.com 的令牌页与 ttranslatev3 会话（401 / 空响应），
+    /// 因此 Bing 必须锁死直连，不受「代理作用范围」与系统代理设置影响。
+    /// </summary>
+    public static HttpClient CreateDirect(TimeSpan? timeout = null) =>
+        Build(proxy: null, timeout, bypassSystemProxy: true);
+
+    /// <summary>测试可见：按参数生成 handler，用于验证 UseProxy 口径（直连必须显式关掉系统代理）。</summary>
+    internal static HttpClientHandler CreateHandler(IWebProxy? proxy, bool bypassSystemProxy)
     {
         var handler = new HttpClientHandler
         {
@@ -32,8 +44,19 @@ public static class TranslationHttpClientFactory
             handler.Proxy = proxy;
             handler.UseProxy = true;
         }
+        else if (bypassSystemProxy)
+        {
+            // HttpClientHandler 默认 UseProxy=true：Proxy 为 null 时仍会走系统代理（WinINet）。
+            // 「直连」必须显式关掉，否则代理软件一开就接管 Bing。
+            handler.UseProxy = false;
+        }
 
-        var client = new HttpClient(handler)
+        return handler;
+    }
+
+    private static HttpClient Build(IWebProxy? proxy, TimeSpan? timeout, bool bypassSystemProxy)
+    {
+        var client = new HttpClient(CreateHandler(proxy, bypassSystemProxy))
         {
             Timeout = timeout ?? TimeSpan.FromSeconds(60),
         };

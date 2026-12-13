@@ -53,6 +53,61 @@ public static class OcrScriptScoring
     /// </summary>
     public static double Score(string? text) => ScoreOf(Count(text));
 
+    /// <summary>
+    /// 西里尔成段判定（2026-11-09 俄语截图修复）：西里尔字母数 ≥ <see cref="MinSubstantialChars"/>
+    /// 且占全部字母（西里尔 + 拉丁 + CJK）的 60% 以上。
+    /// 用途：① 双跑择优时保护正确识别的俄语候选不被拉丁形近字乱码推翻；
+    /// ② 语言对账时把西里尔文本直接判为 <c>ru</c>（语言表内唯一西里尔语言）。
+    /// </summary>
+    public static bool IsCyrillicDominant(string? text)
+    {
+        var stats = Count(text);
+        var letters = stats.WordChars + stats.LoneLetters + stats.Cjk + stats.Cyrillic;
+        return stats.Cyrillic >= MinSubstantialChars
+               && stats.Cyrillic * 1.0 / Math.Max(1, letters) >= CyrillicDominanceRatio;
+    }
+
+    /// <summary>西里尔「成段」所需的字母占比（60%：纯俄语 / 俄语夹少量术语均命中，俄英对半不算）。</summary>
+    public const double CyrillicDominanceRatio = 0.6;
+
+    /// <summary>
+    /// 非俄语西里尔语言的特征字母（2026-11-09）：乌克兰/白俄/塞尔维亚/马其顿/哈萨克/鞑靼等
+    /// 用过即说明「这段西里尔不是俄语」的字母。俄语自身的 ё 不在此列。
+    /// 用途：语言对账时不要把这些语言硬判成 ru（本程序语言表里只有俄语一种西里尔语言）。
+    /// </summary>
+    private static readonly char[] NonRussianCyrillicMarkers =
+    [
+        '\u0456', '\u0457', '\u0454', '\u0491',             // і ї є ґ（乌克兰、哈萨克）
+        '\u045E',                                           // ў（白俄罗斯）
+        '\u0452', '\u045B', '\u045F', '\u0459', '\u045A',
+        '\u045C', '\u0453', '\u0455', '\u0458',             // ђ ћ џ љ њ ќ ѓ ѕ ј（塞尔维亚、马其顿）
+        '\u04D9', '\u0493', '\u049B', '\u04A3', '\u04E9',
+        '\u04B1', '\u04AF', '\u04BB', '\u04AB', '\u04D5',
+        '\u04E7', '\u04F1', '\u04F3',                       // ә ғ қ ң ө ұ ү һ ҫ ӕ ӧ ӱ ӳ（哈萨克、鞑靼、巴什基尔等）
+    ];
+
+    /// <summary>
+    /// 文本里是否出现非俄语西里尔的特征字母。仅凭西里尔字母无法区分俄语与乌克兰语/哈萨克语等，
+    /// 但上面这些字母不是俄语正字法的一部分，出现即可判定「不是俄语」。
+    /// </summary>
+    public static bool HasNonRussianCyrillicMarkers(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return false;
+        }
+
+        foreach (var ch in text)
+        {
+            if (Array.IndexOf(NonRussianCyrillicMarkers, ch) >= 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>得分的纯计算核心（字符统计 → 归一化得分），供 <see cref="IsScriptConflictEscape"/> 复用统计避免重复扫描。</summary>
     private static double ScoreOf(ScriptStats stats) => stats.Total == 0
         ? 0
@@ -91,6 +146,24 @@ public static class OcrScriptScoring
         if (!HasEnoughCoverage(s.Content, p.Content, secondaryBoxArea, primaryBoxArea))
         {
             return false; // ②
+        }
+
+        // 西里尔（2026-11-09 俄语截图修复）：西里尔字符在 ScoreOf 里权重为 0（中性），
+        // 因此**不能用条件③的得分差**判俄语候选——0 分会无条件压过 CJK 负分。
+        // 西里尔方向单独决策：次候选是西里尔成段时才可能切换；主候选是中文成段（≥ 门槛）时不切换，
+        // 防止「中文界面里夹一个俄语词」的截图被俄语候选整段替换掉中文。
+        var secondaryCyrillic = IsCyrillicDominant(secondary);
+        var primaryCyrillic = IsCyrillicDominant(primary);
+        if (secondaryCyrillic)
+        {
+            // ⑤：西里尔字母不可能由非西里尔脚本引擎凭空产出，俄语候选是「en/zh 引擎把俄语读成形近拉丁乱码」的解脱路径
+            return !primaryCyrillic && p.Cjk < MinSubstantialChars;
+        }
+
+        if (primaryCyrillic)
+        {
+            // ④：主候选是正确俄语时，纯拉丁次候选大概率是形近字乱码（г→r、р→p、о→0），不得推翻
+            return false;
         }
 
         return Score(secondary) - Score(primary) > Epsilon // ③
@@ -149,6 +222,21 @@ public static class OcrScriptScoring
                 : "条件②未命中（候选字符数不足）";
         }
 
+        // 与 ShouldPreferSecondary 的西里尔分支一一对应（含「俄语候选不得用得分差翻盘」）
+        var secondaryCyrillic = IsCyrillicDominant(secondary);
+        var primaryCyrillic = IsCyrillicDominant(primary);
+        if (secondaryCyrillic)
+        {
+            return !primaryCyrillic && p.Cjk < MinSubstantialChars
+                ? "全部条件命中（⑤ 次候选为西里尔成段）"
+                : "条件⑤未命中（主候选已是中文成段，保持主候选）";
+        }
+
+        if (primaryCyrillic)
+        {
+            return "条件④命中（主候选为西里尔成段，候选是拉丁形近字乱码）";
+        }
+
         if (Score(secondary) - Score(primary) > Epsilon)
         {
             return "全部条件命中";
@@ -159,12 +247,16 @@ public static class OcrScriptScoring
             : "条件③未命中（得分接近）";
     }
 
-    /// <summary>字符统计（内部）。Substantial = 有词结构的拉丁字符 + CJK；Content = 两者 + 孤立字母。</summary>
+    /// <summary>
+    /// 字符统计（内部）。Substantial = 有词结构的拉丁字符 + CJK + 西里尔；Content = 两者 + 孤立字母。
+    /// 西里尔计入成段/内容量：俄语识别正确时若不计入，会因「Substantial=0」被条件①直接否掉，
+    /// 双跑永远选不到俄语候选（2026-11-09 修复）。
+    /// </summary>
     private readonly record struct ScriptStats(
-        int WordChars, int LoneLetters, int AsciiPunct, int Cjk, int Total)
+        int WordChars, int LoneLetters, int AsciiPunct, int Cjk, int Cyrillic, int Total)
     {
-        public int Substantial => WordChars + Cjk;
-        public int Content => WordChars + LoneLetters + Cjk;
+        public int Substantial => WordChars + Cjk + Cyrillic;
+        public int Content => WordChars + LoneLetters + Cjk + Cyrillic;
     }
 
     private static ScriptStats Count(string? text)
@@ -174,7 +266,7 @@ public static class OcrScriptScoring
             return default;
         }
 
-        int wordChars = 0, loneLetters = 0, asciiPunct = 0, cjk = 0, total = 0;
+        int wordChars = 0, loneLetters = 0, asciiPunct = 0, cjk = 0, cyrillic = 0, total = 0;
         var inWord = false;
 
         foreach (var ch in text)
@@ -203,6 +295,12 @@ public static class OcrScriptScoring
                     inWord = true;
                 }
             }
+            else if (ch is >= '\u0400' and <= '\u04FF' && char.IsLetter(ch))
+            {
+                // 西里尔（俄语等）：既非拉丁也非 CJK，单独计数（2026-11-09）
+                cyrillic++;
+                inWord = false;
+            }
             else
             {
                 inWord = false;
@@ -214,7 +312,7 @@ public static class OcrScriptScoring
             }
         }
 
-        return new ScriptStats(wordChars, loneLetters, asciiPunct, cjk, total);
+        return new ScriptStats(wordChars, loneLetters, asciiPunct, cjk, cyrillic, total);
     }
 
     /// <summary>CJK 判定：汉字（含扩展 A/兼容区）、假名、谚文、CJK 标点与全角形式。</summary>

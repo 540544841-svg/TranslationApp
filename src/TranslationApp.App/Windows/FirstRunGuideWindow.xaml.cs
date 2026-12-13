@@ -54,6 +54,8 @@ public partial class FirstRunGuideWindow : Window
 
     private bool _hotkeysSuspended;
     private bool _suppressEngineChange;
+    // 迟绑定到实例方法：字段初始化器不能引用实例成员，而失败标记必须落在本窗口实例上
+    private bool _secretProtectFailed;
     private bool _sealing;
     private int _step;
     private int _flyToken;
@@ -761,7 +763,11 @@ public partial class FirstRunGuideWindow : Window
     /// </summary>
     private bool TryCommitEngine()
     {
-        PersistFields();
+        if (!PersistFields())
+        {
+            return false;
+        }
+
         _store.Save(_settings);
 
         var choice = SelectedEngine();
@@ -876,7 +882,11 @@ public partial class FirstRunGuideWindow : Window
             return;
         }
 
-        PersistFields();
+        if (!PersistFields())
+        {
+            return;
+        }
+
         _store.Save(_settings);
 
         var engine = _catalog.Find(choice.Id);
@@ -915,34 +925,34 @@ public partial class FirstRunGuideWindow : Window
 
     // ==================== 引擎侧栏 ====================
 
-    private static readonly Dictionary<string, FieldSpec[]> EngineSchema = new()
+    private Dictionary<string, FieldSpec[]> EngineSchema => new()
     {
         ["tencent"] =
         [
             new("SecretId", false, s => s.TencentSecretId, (s, v) => s.TencentSecretId = v.Trim()),
             new("SecretKey", true,
                 s => SecretStore.Unprotect(s.TencentSecretKeyEncrypted) ?? "",
-                (s, v) => s.TencentSecretKeyEncrypted = SecretStore.Protect(v)),
+                (s, v) => ProtectSecret(v, encrypted => s.TencentSecretKeyEncrypted = encrypted)),
         ],
         ["baidu"] =
         [
             new("APPID", false, s => s.BaiduAppId, (s, v) => s.BaiduAppId = v.Trim()),
             new("密钥", true,
                 s => SecretStore.Unprotect(s.BaiduAppKeyEncrypted) ?? "",
-                (s, v) => s.BaiduAppKeyEncrypted = SecretStore.Protect(v)),
+                (s, v) => ProtectSecret(v, encrypted => s.BaiduAppKeyEncrypted = encrypted)),
         ],
         ["azure"] =
         [
             new("订阅密钥", true,
                 s => SecretStore.Unprotect(s.AzureSubscriptionKeyEncrypted) ?? "",
-                (s, v) => s.AzureSubscriptionKeyEncrypted = SecretStore.Protect(v)),
+                (s, v) => ProtectSecret(v, encrypted => s.AzureSubscriptionKeyEncrypted = encrypted)),
             new("区域（单服务资源可留空）", false, s => s.AzureRegion, (s, v) => s.AzureRegion = v.Trim()),
         ],
         ["deepl"] =
         [
             new("Authentication Key", true,
                 s => SecretStore.Unprotect(s.DeepLApiKeyEncrypted) ?? "",
-                (s, v) => s.DeepLApiKeyEncrypted = SecretStore.Protect(v)),
+                (s, v) => ProtectSecret(v, encrypted => s.DeepLApiKeyEncrypted = encrypted)),
         ],
         ["llm"] =
         [
@@ -952,7 +962,13 @@ public partial class FirstRunGuideWindow : Window
                 (s, v) => { if (s.ActiveLlmProvider is { } p) { p.BaseUrl = v.Trim(); } }),
             new("API Key", true,
                 s => SecretStore.Unprotect(s.ActiveLlmProvider?.ApiKeyEncrypted) ?? "",
-                (s, v) => { if (s.ActiveLlmProvider is { } p) { p.ApiKeyEncrypted = SecretStore.Protect(v); } }),
+                (s, v) =>
+                {
+                    if (s.ActiveLlmProvider is { } p)
+                    {
+                        ProtectSecret(v, encrypted => p.ApiKeyEncrypted = encrypted);
+                    }
+                }),
             new("模型名", false,
                 s => s.ActiveLlmProvider?.Model ?? "",
                 (s, v) => { if (s.ActiveLlmProvider is { } p) { p.Model = v.Trim(); } }),
@@ -962,9 +978,9 @@ public partial class FirstRunGuideWindow : Window
     private void RebuildEngineSide()
     {
         var choice = SelectedEngine();
-        foreach (var field in _fields)
+        if (!PersistFields())
         {
-            field.Write(_settings, field.Value);
+            return;
         }
 
         _fields.Clear();
@@ -1066,12 +1082,34 @@ public partial class FirstRunGuideWindow : Window
         return panel;
     }
 
-    private void PersistFields()
+    private bool PersistFields()
     {
+        _secretProtectFailed = false;
         foreach (var field in _fields)
         {
             field.Write(_settings, field.Value);
         }
+
+        if (!_secretProtectFailed)
+        {
+            return true;
+        }
+
+        TestMessage.Text = "系统加密服务不可用，密钥未保存";
+        TestMessage.Foreground = (Brush)FindResource("Brush.Error");
+        return false;
+    }
+
+    private string ProtectSecret(string? value, Action<string> assign)
+    {
+        if (!SecretStore.TryProtect(value, out var encrypted))
+        {
+            _secretProtectFailed = true;
+            return "";
+        }
+
+        assign(encrypted);
+        return encrypted;
     }
 
     protected override void OnKeyDown(KeyEventArgs e)

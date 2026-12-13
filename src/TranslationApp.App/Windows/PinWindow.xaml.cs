@@ -93,9 +93,6 @@ public partial class PinWindow : Window
     /// <summary>用户是否手动切换过（切换过则后到的译文不覆盖用户的选择）。</summary>
     private bool _userToggledLayer;
 
-    /// <summary>条带当前是否放得下（窄窗口缩到下限以下时条带整体隐藏，全部动作仍有快捷键与右键菜单）。</summary>
-    private bool _toolbarPlaceable = true;
-
     /// <summary>本窗口所在显示器的工作区（物理像素）；随窗口跨屏而刷新。</summary>
     private PhysicalRect _workArea;
 
@@ -191,7 +188,7 @@ public partial class PinWindow : Window
         Deactivated += (_, _) => UpdateActiveFrame(false);
         SizeChanged += (_, _) => UpdateToolbarPlacement();
         ToolbarStrip.SizeChanged += (_, _) => UpdateToolbarPlacement();
-        ToolbarHost.SizeChanged += (_, _) => ApplyChrome(); // 条带增高（如 StatusChip 出现）→ chrome 变 → 重摆
+        ToolbarHost.SizeChanged += (_, _) => ApplyChrome(); // 条带增高（StatusChip / 小窗口换行）→ chrome 变 → 重摆
         ContentArea.SizeChanged += (_, _) => ApplyContentClip(); // 图片区按卡片圆角裁剪（④）
         Loaded += (_, _) =>
         {
@@ -986,9 +983,10 @@ public partial class PinWindow : Window
     }
 
     /// <summary>
-    /// 条带摆放（v1.2 ④）：工具条在图片下方的常驻条带里（水平居中、永不遮挡图片文字），
-    /// 只按窗口宽度判断放不放得下（<see cref="PinToolbarRules.ResolveBandPlacement"/>）；
-    /// 放不下时整体隐藏（条带行高随之归零，<see cref="ApplyChrome"/> 会收缩窗口高度）。
+    /// 条带摆放（v1.2 ④；2026-11-08 小选区修复）：工具条在图片下方的常驻条带里（居中、永不遮挡图片文字），
+    /// 缩放由 <see cref="PinToolbarRules.ResolveBandPlacement"/> 决定（下限 <see cref="PinToolbarRules.MinScale"/>），
+    /// 缩到下限仍放不下时由 WrapPanel 换行成两行（条带变高 → <see cref="ApplyChrome"/> 自适应窗口高度）——
+    /// 功能按钮**永不因挤压消失**。
     /// 布局尚未完成时直接返回，等 SizeChanged / Loaded 再算。
     /// </summary>
     private void UpdateToolbarPlacement()
@@ -999,17 +997,15 @@ public partial class PinWindow : Window
             return;
         }
 
-        var placement = PinToolbarRules.ResolveBandPlacement(
-            windowWidth, ToolbarStrip.ActualWidth, PinToolbarRules.MarginDip);
-        if (_toolbarPlaceable == placement.Visible && _toolbarScale.ScaleX == placement.Scale)
+        var scale = PinToolbarRules.ResolveBandPlacement(
+            windowWidth, ToolbarStrip.ActualWidth, PinToolbarRules.MarginDip).Scale;
+        if (_toolbarScale.ScaleX == scale)
         {
             return; // 无变化：避免重复触发布局循环
         }
 
-        _toolbarPlaceable = placement.Visible;
-        _toolbarScale.ScaleX = placement.Scale;
-        _toolbarScale.ScaleY = placement.Scale;
-        ToolbarHost.Visibility = placement.Visible ? Visibility.Visible : Visibility.Collapsed;
+        _toolbarScale.ScaleX = scale;
+        _toolbarScale.ScaleY = scale;
     }
 
     // ---------------- 关闭与键盘 ----------------
