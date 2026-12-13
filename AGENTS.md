@@ -43,12 +43,12 @@
 > 本节由 `mem` 自动维护，勿手改。
 
 当前项目：TranslationApp（in_progress）
-下一步：复测俄语截图翻译与开代理时 Bing 翻译；确认后提交本批（审查修复+此前 OCR/工具条改动+install-ocr-ru.ps1），推 GitHub 看 CI setup 冒烟是否通过
+下一步：1) 在 github.com 可达的网络下用 latest.json 真下载校验；2) 启动 publish 实例做一次手动冒烟（俄语截图、开代理时 Bing）；3) 若长期只能走 SSH，考虑把 origin fetch 改为 SSH 以免反复 21s 超时
 最近：
+- 2026-12-13 Ponytail 全量审查修复 28 项并发布 v0.3.6
 - 2026-12-13 Ponytail 全量审查并修复：Core 7 处（ClipboardMonitor 关闭竞态、本地 API 常数时间 …
 - 2026-11-15 v0.3.6 Bing 锁死直连：工厂新增 CreateDirect（UseProxy=false），HttpClien…
-- 2026-11-09 v0.3.5 区分非俄语西里尔：OcrScriptScoring 新增特征字母判定（乌克兰/白俄/塞/马/哈萨克/鞑靼等…
-自动存档：1 条，最近 12-13 05:10（未整理）
+自动存档：1 条，最近 12-13 06:00（未整理）
 代码图谱：2 个项目（看书软件/自动选品，缓存 0 天）｜找模块 mem code <词>
 <!-- mem:brief:end -->
 
