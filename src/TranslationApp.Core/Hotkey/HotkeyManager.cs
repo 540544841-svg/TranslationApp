@@ -127,7 +127,6 @@ public sealed class HotkeyManager : IDisposable
         return true;
     }
 
-    /// <summary>注销指定名称的热键（未注册时静默忽略）。</summary>
     /// <summary>探测组合是否可用；不会改变当前注册或待恢复定义。</summary>
     public bool CanRegister(string name, HotkeyDefinition definition)
     {
@@ -159,6 +158,7 @@ public sealed class HotkeyManager : IDisposable
             _nameById.TryGetValue(pair.Key, out var owner) &&
             !string.Equals(owner, name, StringComparison.Ordinal));
 
+    /// <summary>注销指定名称的热键（未注册时静默忽略）。</summary>
     public void Unregister(string name)
     {
         if (_idByName.TryGetValue(name, out var id))

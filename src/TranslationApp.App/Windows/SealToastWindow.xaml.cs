@@ -141,8 +141,6 @@ public partial class SealToastWindow : Window
             return work; // 没有任务栏，或它挪到了屏幕顶部：工作区就是下边界
         }
 
-        var dpi = NativeMethods.GetDpiForWindow(toast._hwnd);
-        var pixelsPerDip = dpi > 0 ? dpi / 96.0 : 1.0;
         // 任务栏 rect 是物理像素，WorkArea 是 DIP：必须用 WPF 自己的设备变换换算，两者才在同一坐标系里。
         // GetDpiForWindow 报的是监视器真实 DPI，与 SystemParameters 的 DIP 空间未必一致（1.5× 屏上
         // 会把印讯顶到屏幕中间去），所以这里改取 CompositionTarget 的缩放。

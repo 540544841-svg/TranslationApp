@@ -160,6 +160,22 @@ public sealed class MdxDictionaryReaderTests : IDisposable
         Assert.Contains("Term", reader.FailureReason);
     }
 
+    [Fact]
+    public void 超过_256MB_上限时明确报错且不读入内存()
+    {
+        // 稀疏文件：只设长度，不真写 256MB
+        var path = Path.Combine(_root, "huge.mdx");
+        using (var stream = File.Create(path))
+        {
+            stream.SetLength(MdxDictionaryReader.MaxMdxBytes + 1);
+        }
+
+        using var reader = MdxDictionaryReader.Open(path, Cache);
+        Assert.False(reader.IsAvailable);
+        Assert.Contains("256 MB 上限", reader.FailureReason);
+        Assert.Equal("huge", reader.DisplayName);
+    }
+
     // ---------------- 夹具：自造 v3-SQLite mdx ----------------
 
     [Fact]

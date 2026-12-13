@@ -42,6 +42,8 @@ public sealed class UpdateService
 
     private readonly Func<HttpClient> _httpClient;
     private readonly Func<string, string?> _publicKeyResolver;
+    private readonly object _inFlightLock = new();
+    private readonly Dictionary<(Uri Url, ReleaseVersion Version), Task<UpdateCheckResult>> _inFlightChecks = new();
 
     public UpdateService(Func<HttpClient> httpClient, Func<string, string?>? publicKeyResolver = null)
     {
@@ -67,6 +69,43 @@ public sealed class UpdateService
             return new UpdateCheckResult(UpdateCheckStatus.InvalidManifest, "更新地址必须使用 HTTPS（本机回环地址除外）", CurrentVersion: currentVersion);
         }
 
+        Task<UpdateCheckResult> check;
+        lock (_inFlightLock)
+        {
+            var key = (uri, currentVersion);
+            if (_inFlightChecks.TryGetValue(key, out var existing))
+            {
+                check = existing;
+            }
+            else
+            {
+                check = CheckCoreAsync(uri, currentVersion, CancellationToken.None);
+                _inFlightChecks[key] = check;
+                _ = check.ContinueWith(
+                    completed => RemoveInFlight(key, completed),
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+            }
+        }
+
+        return await check.WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private void RemoveInFlight((Uri Url, ReleaseVersion Version) key, Task<UpdateCheckResult> completed)
+    {
+        lock (_inFlightLock)
+        {
+            if (ReferenceEquals(_inFlightChecks.GetValueOrDefault(key), completed))
+            {
+                _inFlightChecks.Remove(key);
+            }
+        }
+    }
+
+    private async Task<UpdateCheckResult> CheckCoreAsync(
+        Uri uri, ReleaseVersion currentVersion, CancellationToken cancellationToken)
+    {
         string json;
         try
         {
@@ -129,9 +168,22 @@ public sealed class UpdateService
         IProgress<double>? progress = null,
         CancellationToken cancellationToken = default)
     {
+        // 纵深防御：本方法是 public 入口，调用方可能绕过验签，清单字段不能直接进文件系统 / 网络
+        if (string.IsNullOrWhiteSpace(manifest.FileName)
+            || Path.GetFileName(manifest.FileName) != manifest.FileName)
+        {
+            return new UpdateDownloadResult(false, null, "更新文件名非法");
+        }
+
         if (!Uri.TryCreate(manifest.DownloadUrl, UriKind.Absolute, out var uri))
         {
             return new UpdateDownloadResult(false, null, "更新下载地址无效");
+        }
+
+        if (uri.Scheme != Uri.UriSchemeHttps
+            && !(uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback))
+        {
+            return new UpdateDownloadResult(false, null, "更新下载地址必须是 HTTPS");
         }
 
         Directory.CreateDirectory(stagingDirectory);

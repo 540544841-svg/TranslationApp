@@ -121,7 +121,7 @@ public sealed class ProfileService(AppSettings settings)
         return profile is not null && profile.Overrides.DeviatesFrom(settings);
     }
 
-    /// <summary>把当前 8 键快照存为自定义档案。名称为空/超长/与任何档案重名/超上限 → false。</summary>
+    /// <summary>把当前 9 键快照存为自定义档案。名称为空/超长/与任何档案重名/超上限 → false。</summary>
     public bool SaveCurrentAs(string name)
     {
         name = name.Trim();

@@ -63,6 +63,20 @@ public sealed class LocalApiServer : IDisposable
     public static string GenerateToken() =>
         Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
 
+    /// <summary>常数时间比较：普通字符串比较会在首个不同字节处短路，可被响应时间差逐段推断。</summary>
+    private bool TokenMatches(string? presented)
+    {
+        if (presented is null)
+        {
+            return false;
+        }
+
+        var expected = Encoding.UTF8.GetBytes(_token);
+        var actual = Encoding.UTF8.GetBytes(presented);
+        return actual.Length == expected.Length
+            && CryptographicOperations.FixedTimeEquals(actual, expected);
+    }
+
     /// <summary>启动监听；端口被占等失败返回 false（不抛，调用方提示用户改端口）。</summary>
     public bool TryStart()
     {
@@ -164,7 +178,7 @@ public sealed class LocalApiServer : IDisposable
 
             var path = request.Url?.AbsolutePath ?? "";
             var isDataEndpoint = path is "/api/translate" or "/api/status";
-            if (isDataEndpoint && request.Headers["X-Auth"] != _token)
+            if (isDataEndpoint && !TokenMatches(request.Headers["X-Auth"]))
             {
                 response.StatusCode = 401;
                 return;

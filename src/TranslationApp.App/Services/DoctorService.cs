@@ -298,6 +298,15 @@ public sealed class DoctorService
         const string id = "ocr-worker";
         const string label = "OCR 隔离进程";
 
+        // 只有真用 Paddle 才探测：默认 Windows OCR 的用户不必每次启动多 spawn 一个子进程
+        if (OcrEngineNames.Normalize(_settings.OcrLocalEngine) != OcrEngineNames.Paddle)
+        {
+            return new DiagnosticResult(
+                id, label, DiagnosticStatus.Skipped,
+                "当前使用 Windows OCR，未启用 Paddle 隔离进程。",
+                null);
+        }
+
         if (_workerLauncher is null)
         {
             return new DiagnosticResult(

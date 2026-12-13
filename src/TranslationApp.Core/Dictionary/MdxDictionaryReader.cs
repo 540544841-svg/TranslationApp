@@ -28,6 +28,9 @@ public sealed class MdxDictionaryReader : IDisposable
     /// <summary>词典正文最长返回字符数（小窗卡片截断，全文交给界面展开）。</summary>
     public const int MaxDefinitionChars = 4000;
 
+    /// <summary>词典文件上限：超过后明确报错，避免 ReadAllBytes 把进程内存打穿。</summary>
+    public const long MaxMdxBytes = 256L * 1024 * 1024;
+
     /// <summary>不支持提示（唯一口径，设置页与小窗都用它）。</summary>
     public const string UnsupportedFormat = "暂不支持该格式（当前支持 MDX v3-SQLite）";
 
@@ -171,8 +174,16 @@ public sealed class MdxDictionaryReader : IDisposable
     {
         try
         {
-            var bytes = File.ReadAllBytes(_mdxPath);
             DisplayName = Path.GetFileNameWithoutExtension(_mdxPath);
+            var fileLength = new FileInfo(_mdxPath).Length;
+            if (fileLength > MaxMdxBytes)
+            {
+                FailureReason =
+                    $"词典文件 {fileLength / 1024d / 1024d:F0} MB 超过 256 MB 上限，请换用更小的 MDX v3-SQLite 词典";
+                return;
+            }
+
+            var bytes = File.ReadAllBytes(_mdxPath);
             if (!TryReadHeader(bytes, out var header, out var fatalReason))
             {
                 FailureReason = fatalReason;

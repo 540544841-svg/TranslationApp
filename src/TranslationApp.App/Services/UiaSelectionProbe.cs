@@ -40,12 +40,37 @@ public sealed class UiaSelectionProbe : ISelectionProbe
     /// </summary>
     private const int AncestorDepth = 8;
 
+    /// <summary>
+    /// 在途探测上限：目标应用不跑消息泵时 <see cref="AutomationElement.FromPoint"/> 永久挂起，
+    /// 超时返回后线程仍在。超限不再新起探测（与超时同一用户体验），把悬挂线程数压在常数。
+    /// </summary>
+    private const int MaxInFlightProbes = 4;
+
+    private int _inFlightProbes;
+
     public async Task<SelectionProbeResult> ProbeAsync(SelectionProbeRequest request)
     {
+        if (Interlocked.Increment(ref _inFlightProbes) > MaxInFlightProbes)
+        {
+            Interlocked.Decrement(ref _inFlightProbes);
+            Log.Debug("悬停取词：探测积压超限（{Limit} 个未返回），本次不落印", MaxInFlightProbes);
+            return SelectionProbeResult.Unknown;
+        }
+
         try
         {
             await Task.Delay(Settle).ConfigureAwait(false);
-            var probing = Task.Run(() => Probe(request));
+            var probing = Task.Run(() =>
+            {
+                try
+                {
+                    return Probe(request);
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref _inFlightProbes);
+                }
+            });
             return await probing.WaitAsync(Budget).ConfigureAwait(false);
         }
         catch (TimeoutException)

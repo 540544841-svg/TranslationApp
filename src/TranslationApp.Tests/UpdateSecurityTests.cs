@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -135,6 +136,31 @@ public sealed class UpdateInstallerTests : IDisposable
         Assert.Contains("$PSCommandPath", script, StringComparison.Ordinal);
         Assert.Contains("$candidate", script, StringComparison.Ordinal);
         Assert.Contains("Start-Process -FilePath $target", script, StringComparison.Ordinal);
+        Assert.Contains("备份不完整，中止替换", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task DownloadAsync_RejectsUnsafeFileName()
+    {
+        var service = new UpdateService(() => new HttpClient());
+        var staging = Path.Combine(_root, "stage");
+        foreach (var fileName in new[] { "..\\evil.exe", "C:\\evil.exe", "" })
+        {
+            var manifest = new UpdateManifest(1, "0.0.1", "https://example.com/a.exe", new string('0', 64), 1, fileName);
+            var result = await service.DownloadAsync(manifest, staging);
+            Assert.False(result.Success);
+            Assert.Equal("更新文件名非法", result.Message);
+        }
+    }
+
+    [Fact]
+    public async Task DownloadAsync_RejectsNonHttpsRemoteUrl()
+    {
+        var service = new UpdateService(() => new HttpClient());
+        var manifest = new UpdateManifest(1, "0.0.1", "http://example.com/a.exe", new string('0', 64), 1);
+        var result = await service.DownloadAsync(manifest, Path.Combine(_root, "stage"));
+        Assert.False(result.Success);
+        Assert.Equal("更新下载地址必须是 HTTPS", result.Message);
     }
 
     public void Dispose()
@@ -146,6 +172,58 @@ public sealed class UpdateInstallerTests : IDisposable
         catch
         {
             // 临时目录清理失败不影响测试结论。
+        }
+    }
+}
+
+public sealed class UpdateServiceCheckTests
+{
+    [Fact]
+    public async Task CheckAsync_ConcurrentCallsShareSingleManifestFetch()
+    {
+        var handler = new CountingHandler();
+        var service = new UpdateService(() => new HttpClient(handler, disposeHandler: false));
+        var current = new ReleaseVersion(1, 0, 0);
+
+        var first = service.CheckAsync(HandlerUrl, current);
+        var second = service.CheckAsync(HandlerUrl, current);
+        await Task.WhenAll(first, second);
+
+        Assert.Equal(1, handler.Hits);
+        Assert.Equal(UpdateCheckStatus.InvalidManifest, first.Result.Status); // 清单是假数据，只验证只发了一次
+        Assert.Equal(first.Result.Status, second.Result.Status);
+    }
+
+    [Fact]
+    public async Task CheckAsync_AfterCompletionFetchesAgain()
+    {
+        var handler = new CountingHandler();
+        var service = new UpdateService(() => new HttpClient(handler, disposeHandler: false));
+        var current = new ReleaseVersion(1, 0, 0);
+
+        await service.CheckAsync(HandlerUrl, current);
+        await service.CheckAsync(HandlerUrl, current);
+
+        Assert.Equal(2, handler.Hits);
+    }
+
+    private const string HandlerUrl = "https://updates.example/manifest.json";
+
+    private sealed class CountingHandler : HttpMessageHandler
+    {
+        private int _hits;
+
+        public int Hits => Volatile.Read(ref _hits);
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref _hits);
+            await Task.Delay(150, cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"schemaVersion\":1}"),
+            };
         }
     }
 }

@@ -141,8 +141,16 @@ public sealed class ClipboardMonitor : IDisposable
             return;
         }
 
-        // 防抖：每次变化都重置 300ms 计时，静默 300ms 后才真正处理
-        _debounceTimer.Change(DebounceMs, Timeout.Infinite);
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            // 防抖：每次变化都重置 300ms 计时，静默 300ms 后才真正处理
+            _debounceTimer.Change(DebounceMs, Timeout.Infinite);
+        }
     }
 
     private void OnDebounceElapsed()
@@ -160,6 +168,11 @@ public sealed class ClipboardMonitor : IDisposable
 
         lock (_gate)
         {
+            if (_disposed)
+            {
+                return; // 与 Dispose 互斥：能进锁说明计时器尚未释放，直接退出即可
+            }
+
             var sinceLastEmit = DateTime.UtcNow - _lastEmitUtc;
             if (sinceLastEmit.TotalMilliseconds < CooldownMs)
             {
@@ -273,15 +286,24 @@ public sealed class ClipboardMonitor : IDisposable
 
     public void Dispose()
     {
-        if (_disposed)
+        lock (_gate)
         {
-            return;
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
         }
 
-        _disposed = true;
         Stop();
-        _debounceTimer.Dispose();
-        _cooldownTimer.Dispose();
+        lock (_gate)
+        {
+            // 与回调里的 Change 互斥：在途回调要么已完成 Change，要么在 _disposed 检查处退出，
+            // 不会在计时器释放后再触碰它（否则线程池上抛 ObjectDisposedException 直接崩掉托盘进程）
+            _debounceTimer.Dispose();
+            _cooldownTimer.Dispose();
+        }
 
         if (_hwnd != IntPtr.Zero)
         {

@@ -822,7 +822,13 @@ public sealed partial class AiProviderItemViewModel : ObservableObject
             return;
         }
 
-        _provider.ApiKeyEncrypted = SecretStore.Protect(value);
+        if (!SecretStore.TryProtect(value, out var encrypted))
+        {
+            ModelFetchMessage = "系统加密服务不可用，API Key 未保存";
+            return;
+        }
+
+        _provider.ApiKeyEncrypted = encrypted;
         Persist();
     }
 

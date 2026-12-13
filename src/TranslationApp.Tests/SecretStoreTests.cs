@@ -63,6 +63,17 @@ public class SecretStoreTests
     }
 
     [Fact]
+    public void TryProtect_ReportsSuccessAndFailureDistinctFromEmptyInput()
+    {
+        Assert.True(SecretStore.TryProtect("token", out var encrypted));
+        Assert.Equal("token", SecretStore.Unprotect(encrypted));
+
+        // 空输入同样算成功（结果为空串），调用方据此区分「没填」与「加密失败」
+        Assert.True(SecretStore.TryProtect("", out var empty));
+        Assert.Equal("", empty);
+    }
+
+    [Fact]
     public void IsEncrypted_DetectsFormat()
     {
         Assert.True(SecretStore.IsEncrypted("enc:abc"));

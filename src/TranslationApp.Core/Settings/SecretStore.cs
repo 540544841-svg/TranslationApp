@@ -18,26 +18,32 @@ public static class SecretStore
     private static readonly byte[] Entropy =
         Encoding.UTF8.GetBytes("TranslationApp.SecretStore.v1");
 
-    /// <summary>加密明文；空值原样返回空串。</summary>
-    public static string Protect(string? plainText)
+    /// <summary>加密明文；空值原样返回空串。失败返回 false，调用方不得把明文落盘。</summary>
+    public static bool TryProtect(string? plainText, out string protectedText)
     {
+        protectedText = "";
         if (string.IsNullOrEmpty(plainText))
         {
-            return "";
+            return true;
         }
 
         try
         {
             var bytes = Encoding.UTF8.GetBytes(plainText);
             var protectedBytes = ProtectedData.Protect(bytes, Entropy, DataProtectionScope.CurrentUser);
-            return Prefix + Convert.ToBase64String(protectedBytes);
+            protectedText = Prefix + Convert.ToBase64String(protectedBytes);
+            return true;
         }
         catch
         {
             // 加密不可用（极端环境）：宁可不保存，也不明文落盘
-            return "";
+            return false;
         }
     }
+
+    /// <summary>兼容旧调用：只拿密文，不关心加密是否失败。</summary>
+    public static string Protect(string? plainText) =>
+        TryProtect(plainText, out var protectedText) ? protectedText : "";
 
     /// <summary>解密；非密文（无前缀）按明文返回 null 表示不可用。</summary>
     public static string? Unprotect(string? protectedText)

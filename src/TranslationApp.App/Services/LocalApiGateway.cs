@@ -84,7 +84,13 @@ public sealed class LocalApiGateway(AppSettings settings, ISettingsStore store, 
 
     private void SaveToken()
     {
-        settings.LocalApiTokenEncrypted = SecretStore.Protect(Token ?? "");
+        if (!SecretStore.TryProtect(Token ?? "", out var encrypted))
+        {
+            Log.Warning("本地 API token 加密失败，未写入设置");
+            return;
+        }
+
+        settings.LocalApiTokenEncrypted = encrypted;
         store.Save(settings);
     }
 

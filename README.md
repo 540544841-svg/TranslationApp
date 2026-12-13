@@ -37,7 +37,7 @@ Windows 桌面划词 / 输入翻译工具：常驻系统托盘，全局热键呼
 
 ```powershell
 dotnet build                              # 编译
-dotnet test                               # 单元测试（1298 项，离线确定性）
+dotnet test                               # 单元测试（离线确定性；数量以实测为准）
 publish\TranslationApp.exe --verbose      # 启动并输出 Debug 级日志（排障）
 powershell -ExecutionPolicy Bypass -File build\publish.ps1     # 发布单 EXE → publish\TranslationApp.exe
 powershell -ExecutionPolicy Bypass -File build\make-setup.ps1  # 发布 + 出安装包 → publish\setup\译印-Setup-<版本>.exe
@@ -70,9 +70,9 @@ powershell -ExecutionPolicy Bypass -File build\make-setup.ps1 -SkipAppPublish   
 > **品牌与界面设计已定为「译印 INKSEAL」**：品牌内核与六节界面设计稿见 [`design-v4/inkseal-ui.html`](design-v4/inkseal-ui.html)
 > （双击即可打开；朱砂 `#C0392B` 单一强调色 + 圆角方印形状语言；logo 见 `design-v4/brand/logo-A-inkseal.svg`）。
 > 品牌令牌草稿在 `src/TranslationApp.App/Themes/Tokens.Brand.xaml`、`Tokens.Theme.Paper.xaml`、`Tokens.Theme.Ink.xaml`。
-> **WPF 目前仍在跑下面这套琥珀 v2.0 配色**，尚未接线到译印。
+> **WPF 已接线译印令牌**（`App.xaml` 合并 `Tokens.Theme.Paper/Ink` 与 `Tokens.Brand`，朱砂已生效）；下面这段琥珀 v2.0 仅作历史记录保留。
 
-现行 WPF 界面按**已退役的 v2.0 规范**落地（Apple HIG + Material 3 + 品牌资产系统），
+历史上的 v2.0 曾按（Apple HIG + Material 3 + 品牌资产系统）落地，
 该规范与琥珀品牌资产表已随译印方案一并删除：
 
 - **配色「琥珀流光」（v2.0，已退役）**：翻译品类被蓝色垄断，

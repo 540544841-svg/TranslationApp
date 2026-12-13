@@ -104,7 +104,8 @@ if ($PublishRelease) {
         $version = $match.Groups[1].Value.Trim()
     }
 
-    $releaseArgs = @{ Version = $version; PublishDir = $OutputDir }
+    # 主程序刚由本脚本发布：让发版链路跳过 make-setup 内部的重复发布
+    $releaseArgs = @{ Version = $version; PublishDir = $OutputDir; SkipAppPublish = $true }
     if ($ReleaseNotes) { $releaseArgs["Notes"] = $ReleaseNotes }
     if ($Draft) { $releaseArgs["Draft"] = $true }
     if ($Force) { $releaseArgs["Force"] = $true }

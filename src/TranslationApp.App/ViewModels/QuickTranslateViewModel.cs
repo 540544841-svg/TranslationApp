@@ -1470,15 +1470,16 @@ public partial class QuickTranslateViewModel : ObservableObject
 
         var today = DateOnly.FromDateTime(DateTime.Now);
         var key = today.ToString("yyyy-MM-dd");
-        if (!string.Equals(_settings.DailyReviewDate, key, StringComparison.Ordinal))
-        {
-            _settings.DailyReviewDate = key;
-            _settings.DailyReviewIndex = 0;
-            _store.Save(_settings);
-        }
 
         try
         {
+            if (!string.Equals(_settings.DailyReviewDate, key, StringComparison.Ordinal))
+            {
+                _settings.DailyReviewDate = key;
+                _settings.DailyReviewIndex = 0;
+                _store.Save(_settings);
+            }
+
             _reviewWords = await Task.Run(_vocabulary.List);
             _reviewIndices = DailyReviewSelector.Pick(today, _reviewWords.Count);
             ShowReviewWord();

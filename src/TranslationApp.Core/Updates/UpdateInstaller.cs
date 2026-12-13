@@ -55,6 +55,8 @@ public static class UpdateInstaller
         script.AppendLine("    while (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 500 }");
         script.AppendLine("    if (Test-Path -LiteralPath $target) {");
         script.AppendLine("        Copy-Item -LiteralPath $target -Destination $backup -Force");
+        // 磁盘满会让备份只拷一半：半截备份覆盖回完好 EXE 比不恢复更糟，字节对不上就中止
+        script.AppendLine("        if ((Get-Item -LiteralPath $backup).Length -ne (Get-Item -LiteralPath $target).Length) { throw '备份不完整，中止替换' }");
         script.AppendLine("    }");
         script.AppendLine("    Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue");
         script.AppendLine("    Move-Item -LiteralPath $candidate -Destination $target -Force");

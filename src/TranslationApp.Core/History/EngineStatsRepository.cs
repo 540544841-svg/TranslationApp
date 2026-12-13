@@ -71,14 +71,15 @@ public sealed class EngineStatsRepository
                     LastError = CASE WHEN excluded.LastError <> '' THEN excluded.LastError ELSE LastError END;
                 """;
             command.Parameters.AddWithValue("$e", engineId);
-            command.Parameters.AddWithValue("$d", DateTime.Now.ToString("yyyy-MM-dd"));
+            var day = DateTime.Now.ToString("yyyy-MM-dd");
+            command.Parameters.AddWithValue("$d", day);
             command.Parameters.AddWithValue("$err", outcome == EngineOutcome.Success ? "" : (errorSummary ?? ""));
             command.ExecuteNonQuery();
 
             // FR-042：只有成功请求记耗时（失败等待时间不是引擎性能）；只存数字，不存任何文本
             if (outcome == EngineOutcome.Success && latencyMs is >= 0)
             {
-                AppendLatency(connection, engineId, latencyMs.Value);
+                AppendLatency(connection, engineId, latencyMs.Value, day);
             }
         }
         catch (SqliteException)
@@ -88,11 +89,10 @@ public sealed class EngineStatsRepository
     }
 
     /// <summary>把样本追加进 Latencies（逗号分隔），超过上限丢最旧。行必已存在（Record 先 UPSERT）。</summary>
-    private static void AppendLatency(Microsoft.Data.Sqlite.SqliteConnection connection, string engineId, long ms)
+    private static void AppendLatency(Microsoft.Data.Sqlite.SqliteConnection connection, string engineId, long ms, string day)
     {
         try
         {
-            var day = DateTime.Now.ToString("yyyy-MM-dd");
             string current;
             using (var read = connection.CreateCommand())
             {

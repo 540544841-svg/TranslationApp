@@ -24,6 +24,9 @@
     跳过安装包重建，直接用 publish\setup\ 里现有的产物（只补传附件时用）。缺省不跳——
     安装包与主程序同源重出，避免「附件里挂着上一版的安装包」这种静默事故。
 
+.PARAMETER SkipAppPublish
+    跳过 make-setup 内部的主程序重发布（调用方刚发布过时用；独立运行本脚本时不要带）。
+
 .PARAMETER DryRun
     只打印将要执行的步骤与 API 调用，不联网、不重签、不改动仓库。
 
@@ -52,6 +55,8 @@ param(
 
     [switch]$SkipSetup,
 
+    [switch]$SkipAppPublish,
+
     [switch]$SkipManifest,
 
     [switch]$Draft,
@@ -62,6 +67,13 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+# 中途任何失败也要抹掉含令牌的临时头文件（trap 先清理再原样抛出；正常收尾处还有一次删除）
+trap {
+    if ($script:hdrFile -and [IO.File]::Exists($script:hdrFile)) { [IO.File]::Delete($script:hdrFile) }
+    throw $_
+}
+
 $repoRoot = Split-Path -Parent $PSScriptRoot
 if (-not $PublishDir) { $PublishDir = Join-Path $repoRoot "publish" }
 if (-not $Tag) { $Tag = "v$Version" }
@@ -84,6 +96,25 @@ $uploadBase = "https://uploads.github.com/repos/$owner/$repoName/releases"
 $downloadUrl = "https://github.com/$owner/$repoName/releases/download/$Tag/TranslationApp.exe"
 $manifestUrl = "https://github.com/$owner/$repoName/releases/latest/download/latest.json"
 $releaseName = "译印 INKSEAL v$Version"
+
+# ---------- 0) 工作区门禁：tag 必须落在产出这份产物的提交上 ----------
+# 未提交/未推送就发版，二进制是工作区代码、tag 却指向旧提交，事后永远无法从 tag 源码重建产物。
+if (-not $DryRun -and -not $Force) {
+    $dirty = @(git -C $repoRoot status --porcelain)
+    if ($dirty.Count -gt 0) {
+        throw ("工作区有 {0} 处未提交改动（git status --porcelain），发版 tag 会与产物脱钩。先提交并推送，或用 -Force 明确越过。" -f $dirty.Count)
+    }
+
+    git -C $repoRoot rev-parse --verify -q "refs/remotes/origin/$branch" | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        throw "本地分支 $branch 没有对应的 origin/$branch，无法确认已推送。"
+    }
+
+    $unpushed = @(git -C $repoRoot rev-list "origin/$branch..$branch")
+    if ($unpushed.Count -gt 0) {
+        throw ("本地分支 {0} 有 {1} 个未推送提交，先 push，或用 -Force 明确越过。" -f $branch, $unpushed.Count)
+    }
+}
 
 # 附件名必须 ASCII，否则 GitHub 会把非 ASCII 前缀吞掉（踩过：译印-Setup-0.3.1.exe → -Setup-0.3.1.exe）
 function Get-RemoteAssetName([string]$Path, [string]$ReleaseVersion) {
@@ -108,7 +139,10 @@ elseif ($SkipSetup) {
 else {
     $setupScript = Join-Path $PSScriptRoot "make-setup.ps1"
     Write-Host "== 出安装包（内含本版主程序）==" -ForegroundColor Cyan
-    & powershell -ExecutionPolicy Bypass -File $setupScript -Runtime win-x64
+    $setupArgs = @("-ExecutionPolicy", "Bypass", "-File", $setupScript,
+        "-Runtime", "win-x64", "-PublishDir", $PublishDir)
+    if ($SkipAppPublish) { $setupArgs += "-SkipAppPublish" }
+    & powershell @setupArgs
     if ($LASTEXITCODE -ne 0) { throw "build\make-setup.ps1 失败（退出码 $LASTEXITCODE）" }
 }
 
@@ -311,7 +345,11 @@ if (-not $rel) {
     Write-Host ("已创建 Release：{0}（id={1}，tag={2}）" -f $rel.name, $rel.id, $rel.tag_name) -ForegroundColor Green
 }
 elseif ($Force) {
-    $rel = Invoke-Api -Uri "$apiBase/releases/$($rel.id)" -Method Patch -Body $body -TimeoutSec 60
+    # 只 PATCH 调用方显式给出的字段：不带 -Notes 时清空说明、不带 -Draft 时误发布草稿都是静默事故
+    $patch = [ordered]@{ name = $releaseName; prerelease = $false }
+    if ($Notes) { $patch["body"] = $Notes }
+    if ($PSBoundParameters.ContainsKey('Draft')) { $patch["draft"] = [bool]$Draft }
+    $rel = Invoke-Api -Uri "$apiBase/releases/$($rel.id)" -Method Patch -Body $patch -TimeoutSec 60
     Write-Host ("已更新 Release 说明：{0}（id={1}）" -f $rel.name, $rel.id) -ForegroundColor Green
 }
 else {
@@ -350,7 +388,10 @@ foreach ($a in $assetPlan) {
             if ($o -and $o.id) { $uploaded = $o; break }
             Write-Warning ("上传失败（{0}），换链路重试：{1}" -f $(if ($route.Count) { "代理" } else { "直连" }), $raw)
         }
-        if (-not $uploaded) { throw ("上传失败：{0}" -f $a.Name) }
+        if (-not $uploaded) {
+            $hint = if ($hit) { "；旧附件已删，重跑本命令且不带 -Force 即可恢复" } else { "" }
+            throw "上传失败：$($a.Name)$hint"
+        }
         $o = $uploaded
     }
     else {

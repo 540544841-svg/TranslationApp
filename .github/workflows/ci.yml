@@ -10,9 +10,9 @@ jobs:
     runs-on: windows-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           dotnet-version: '10.0.x'
 
@@ -32,12 +32,17 @@ jobs:
     needs: build-test
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           dotnet-version: '10.0.x'
 
       - name: Publish and verify single-file win-x64
         shell: pwsh
         run: ./build/publish.ps1 -OutputDir publish
+
+      # 安装包链路（Setup 工程 / 载荷指纹 / 单文件门禁）也要进冒烟，不能只在发版日才暴露问题
+      - name: Setup package smoke
+        shell: pwsh
+        run: ./build/make-setup.ps1 -SkipAppPublish

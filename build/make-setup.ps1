@@ -18,6 +18,9 @@
 .PARAMETER Runtime
     目标运行时，默认 win-x64。
 
+.PARAMETER PublishDir
+    主程序发布目录，默认仓库 publish\。发布链路需要与 publish.ps1 -OutputDir 保持一致。
+
 .PARAMETER SkipAppPublish
     跳过主程序发布，直接拿 publish\TranslationApp.exe 现有产物打包（调安装器版面时省时间）。
 
@@ -28,12 +31,14 @@
 param(
     [string]$Runtime = "win-x64",
 
+    [string]$PublishDir = "",
+
     [switch]$SkipAppPublish
 )
 
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$publishDir = Join-Path $repoRoot "publish"
+if (-not $PublishDir) { $PublishDir = Join-Path $repoRoot "publish" }
 $payload = Join-Path $publishDir "TranslationApp.exe"
 $setupDir = Join-Path $publishDir "setup"
 $staging = Join-Path $repoRoot "out\setup-staging"
@@ -69,7 +74,7 @@ if ($SkipAppPublish) {
     Write-Host "跳过主程序发布，直接用现有产物打包。" -ForegroundColor Yellow
 }
 else {
-    & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "publish.ps1") -Configuration Release -Runtime $Runtime
+    & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "publish.ps1") -Configuration Release -Runtime $Runtime -OutputDir $PublishDir
     if ($LASTEXITCODE -ne 0) {
         throw "build\publish.ps1 失败（退出码 $LASTEXITCODE）"
     }
